@@ -19,7 +19,8 @@ if ($LASTEXITCODE -ne 0) { throw "Updater 打包失败" }
 Write-Host "== 4/4 组装发布包 =="
 Remove-Item -Force -ErrorAction SilentlyContinue dist\wire2mbom\config\updater.local.json
 Copy-Item -Recurse -Force dist\Updater\Updater.exe dist\wire2mbom\Updater.exe
-$ver = (Select-String -Path src\wire2mbom\version.py -Pattern "__version__ = "(.*)"").Matches[0].Groups[1].Value
+$line = Select-String -Path src\wire2mbom\version.py -Pattern '__version__ = "([0-9.]+)"'
+$ver = $line.Matches[0].Groups[1].Value
 New-Item -ItemType Directory -Force -Path packaging\release | Out-Null
 $zip = "packaging\release\wire2mbom-$ver.zip"
 if (Test-Path $zip) { Remove-Item $zip }

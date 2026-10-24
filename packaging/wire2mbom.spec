@@ -20,7 +20,7 @@ a = Analysis(
     ],
     hookspath=[],
     runtime_hooks=[],
-    excludes=["matplotlib", "numpy", "scipy", "tkinter"],
+    excludes=["matplotlib", "scipy", "tkinter"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

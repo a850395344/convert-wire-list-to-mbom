@@ -14,7 +14,7 @@ a = Analysis(
     hiddenimports=["wire2mbom.updater.main", "wire2mbom.updater.gitee", "wire2mbom.config.loader"],
     hookspath=[],
     runtime_hooks=[],
-    excludes=["PySide6", "openpyxl", "xlrd", "pandas", "matplotlib", "numpy"],
+    excludes=["PySide6", "openpyxl", "xlrd", "pandas", "matplotlib", "numpy", "scipy"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
