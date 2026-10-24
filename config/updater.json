@@ -1,0 +1,14 @@
+{
+  "owner": "yangchenzhao1",
+  "repo": "convert-wire-list-to-mbom",
+  "api_base": "https://gitee.com/api/v5",
+  "asset_pattern": "wire2mbom-{version}.zip",
+  "asset_exe_pattern": "",
+  "channel": "latest",
+  "current_version_file": "version.json",
+  "update_dir_name": "wire2mbom_update",
+  "restart_main": "wire2mbom.exe",
+  "check_on_start": true,
+  "token": "",
+  "token_note": "私有仓库才需要 token。token 请写在 config/updater.local.json（已 gitignore），不要提交到仓库。"
+}

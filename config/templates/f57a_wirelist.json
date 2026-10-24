@@ -1,0 +1,70 @@
+{
+  "$comment": "线表模板：描述一种回路表的表头位置、列名、变体列。新增项目 = 复制一份改这里，不用改代码。",
+  "id": "f57a_wirelist",
+  "name": "捷翼回路表（F57A 地板线束模板）",
+  "version": "1.0",
+  "sheet_index": 0,
+  "header_row": 4,
+  "data_start_row": 5,
+  "variants": {
+    "start_col": 20,
+    "count": 12,
+    "name_from_header": true,
+    "mark_value": "X"
+  },
+  "config_column": "配置",
+  "meta_rules": [
+    {
+      "field": "车型",
+      "label_prefix": "车型",
+      "value": "right"
+    },
+    {
+      "field": "日期",
+      "label_prefix": "日期",
+      "value": "right"
+    },
+    {
+      "field": "版本",
+      "label_prefix": "版本",
+      "value": "same_cell_after_colon"
+    }
+  ],
+  "meta_fallback": {
+    "图纸号": {
+      "from_column": "图纸号"
+    },
+    "车系": {
+      "from_column": "图纸号",
+      "slice": [
+        0,
+        3
+      ]
+    }
+  },
+  "required_fields": [
+    "回路号",
+    "左标号",
+    "右标号"
+  ],
+  "optional_fields": [
+    "供应商零件号",
+    "净长度",
+    "绞合线",
+    "线种",
+    "配置",
+    "备注",
+    "左孔位",
+    "左端子",
+    "左防水栓",
+    "右孔位",
+    "右端子",
+    "右防水栓"
+  ],
+  "skip_rows": {
+    "comment": "整行都为空/'-' 的行跳过"
+  },
+  "comment": "表头行 header_row、变体列 start_col 均按 1 开始计数。新增模板只需改 header_row / variants / 名称映射。",
+  "reader_engine": "openpyxl",
+  "reader_engine_comment": "openpyxl（默认，保留合并单元格）或 pandas（大文件更快）"
+}

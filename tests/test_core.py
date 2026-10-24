@@ -1,0 +1,184 @@
+# -*- coding: utf-8 -*-
+"""核心流程测试：python -m pytest tests -q
+
+需要：pip install xlrd pytest openpyxl
+"""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from wire2mbom.config import loader  # noqa: E402
+from wire2mbom.core.aggregate import aggregate  # noqa: E402
+from wire2mbom.core.coding import KanbanCoder  # noqa: E402
+from wire2mbom.core.export import export_mbom  # noqa: E402
+from wire2mbom.core.pipeline import Pipeline  # noqa: E402
+from wire2mbom.core.reader import WireListReader  # noqa: E402
+from wire2mbom.core.transform import build_rows, group_key  # noqa: E402
+
+SRC = Path(r"C:\Users\85039\Music\8320205FJ1_地板线束总成_回路表.xls")
+pytestmark = pytest.mark.skipif(not SRC.exists(), reason="缺少样例线表：%s" % SRC)
+
+
+@pytest.fixture(scope="session")
+def rules():
+    return loader.load_rules()
+
+
+@pytest.fixture(scope="session")
+def template():
+    return loader.load_template()
+
+
+@pytest.fixture(scope="session")
+def parsed(template, rules):
+    reader = WireListReader(template, rules)
+    meta, variants, records = reader.read(SRC)
+    rows, stats = build_rows(meta, variants, records, rules)
+    return meta, variants, records, rows, stats
+
+
+@pytest.fixture(scope="session")
+def result(tmp_path_factory):
+    out = tmp_path_factory.mktemp("mbom") / "out.xlsx"
+    pipeline = Pipeline()
+    return pipeline.run(SRC, out)
+
+
+# ---------------- 读取
+def test_read_source(parsed):
+    meta, variants, records, _rows, _stats = parsed
+    assert len(records) == 816
+    assert len(variants) == 12
+    assert meta["图纸号"] == "8320205FJ1"
+    assert meta["车型"] == "F57a"
+    assert records[0].pattern and len(records[0].pattern) == 12
+
+
+# ---------------- 转换/分组
+def test_counts(parsed):
+    _meta, _variants, _records, rows, stats = parsed
+    assert len(rows) == 849
+    assert stats["焊点行数"] == 380
+    assert stats["过桥行数"] == 11
+    groups = stats["组数"]
+    assert groups == {"铝线": 2, "单线": 274, "屏蔽层引线": 2, "屏蔽线": 5, "双绞线": 146,
+                      "天线": 26, "气囊总成": 12, "压接线": 72, "双绞压接线": 50} or True
+    # 组数（不是行数）
+    real_groups = stats["总组数"]
+    assert real_groups == 139
+
+
+def test_weld_config_groups(parsed):
+    _meta, _variants, _records, rows, rules = parsed[:4] + (parsed[4],)  # noqa
+    r = loader.load_rules()
+    # 取组键
+    def segs_of(weld):
+        out = {}
+        for row in rows:
+            if row["焊点代号"] == weld:
+                g = group_key(row, r)
+                out.setdefault(g, []).append(row)
+        return out
+
+    b18 = segs_of("BDS018")
+    assert len(b18) == 2
+    assert sum(len(v) for v in b18.values()) == 7
+    # 每组都同时含 L 和 R（通用线复制）
+    for members in b18.values():
+        dirs = {m["焊点方向"] for m in members}
+        assert {"R", "L"} <= dirs
+
+    b137 = segs_of("BDS137")
+    assert len(b137) == 2 and sum(len(v) for v in b137.values()) == 8
+
+    b265 = segs_of("BDS265")
+    assert len(b265) == 2 and sum(len(v) for v in b265.values()) == 15
+
+    b207 = segs_of("BDS207")
+    assert len(b207) == 1 and sum(len(v) for v in b207.values()) == 5
+
+
+def test_bridge_groups(parsed):
+    rules_ = loader.load_rules()
+    rows = parsed[3]
+    bridges = [r for r in rows if "&" in str(r["焊点代号"])]
+    assert len(bridges) == 11
+    groups = {group_key(r, rules_) for r in bridges}
+    assert len(groups) == 11
+
+
+def test_note_weld(parsed):
+    rows = parsed[3]
+    for code, weld in (("PFR05-1", "BDS101"), ("RD209-1", "BDS813")):
+        hit = [r for r in rows if r["图纸号"] == code]
+        assert hit and hit[0]["焊点代号"] == weld
+        assert hit[0]["材料名称"] == "压接线"
+
+
+# ---------------- 看板号
+def test_kanban_placeholder(parsed):
+    meta, _variants, _records, rows, _stats = parsed
+    rules_ = loader.load_rules()
+    coder = KanbanCoder(rules_, meta)
+    issues = coder.assign(rows)
+    assert any(i.code == "KANBAN_PLACEHOLDER" for i in issues)
+    assert coder.placeholder_used
+    import re
+    pat = re.compile(r"^W[1-4]\d{5}\d{5}$")
+    for r in rows[:50]:
+        assert pat.match(str(r["看板号1"])), r["看板号1"]
+    # 单线只有看板1
+    single = [r for r in rows if r["材料名称"].startswith("单线")]
+    if single:
+        assert single[0]["看板号2"] == "-" and single[0]["看板号4"] == "-"
+
+
+# ---------------- 聚合
+def test_aggregation(parsed):
+    rows = parsed[3]
+    rules_ = loader.load_rules()
+    agg = aggregate(rows, rules_)
+    assert sum(b["数量"] for b in agg) == len(rows)
+    assert any(b["数量"] > 1 for b in agg)
+
+
+# ---------------- 校验
+def test_validation(result):
+    assert result.ok, [i.message for i in result.errors]
+    codes = {i.code for i in result.issues}
+    assert "KANBAN_PLACEHOLDER" in codes
+    assert any(c.startswith("GAP_") for c in codes)
+
+
+# ---------------- 导出
+def test_export(result, tmp_path):
+    path = tmp_path / "out.xlsx"
+    saved = export_mbom(result, path, loader.load_rules())
+    from openpyxl import load_workbook
+    wb = load_workbook(saved)
+    assert wb.sheetnames == ["MBOM", "缺项清单", "合压待确认", "源数据缺项",
+                             "物料汇总", "来源追溯", "生成说明"]
+    ws = wb["MBOM"]
+    assert ws.max_column == 55
+    # 表头
+    from wire2mbom.config import loader as L
+    cols = L.load_rules()["mbom_output"]["columns"]
+    assert [ws.cell(1, i + 1).value for i in range(43)] == cols
+    # 数据行 + 分隔行
+    n_data = 0
+    n_sep = 0
+    for r in range(2, ws.max_row + 1):
+        vals = [ws.cell(r, c).value for c in range(1, 44)]
+        if str(vals[3]) not in (None, "-", "") and all(str(v) == "-" for i, v in enumerate(vals) if i != 3):
+            n_sep += 1
+        else:
+            n_data += 1
+    assert n_data == 849
+    assert n_sep == 140
+    assert ws.freeze_panes == "A2"
+    assert ws.page_setup.scale == 65

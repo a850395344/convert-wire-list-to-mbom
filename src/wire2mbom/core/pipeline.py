@@ -1,0 +1,141 @@
+# -*- coding: utf-8 -*-
+"""转换流水线：读取 → 校验 → 转换分组 → 看板号 → 聚合 → 导出。
+
+只依赖 core 内部与标准库，可在 CLI / pytest 中直接使用（不 import PySide6）。
+"""
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+from ..config import loader
+from .aggregate import aggregate
+from .coding import KanbanCoder
+from .export import export_mbom
+from .models import ConvertResult, Issue
+from .reader import ReaderError, WireListReader
+from .rules import category, is_rl
+from .transform import apply_crimp, build_rows
+from .validate import validate
+
+log = logging.getLogger(__name__)
+
+NULL = "-"
+
+
+class Pipeline:
+    def __init__(self, rules: dict | None = None, template: dict | None = None,
+                 kanban_lookup=None):
+        self.rules = rules or loader.load_rules()
+        self.template = template or loader.load_template()
+        self.kanban_lookup = kanban_lookup
+
+    # ------------------------------------------------------------ 主入口
+    def run(self, src_path: str | Path, out_path: str | Path | None = None,
+            progress=None) -> ConvertResult:
+        t0 = time.perf_counter()
+        src_path = str(src_path)
+        result = ConvertResult(src_path=src_path, template_id=self.template.get("id", ""))
+
+        def step(pct: int, msg: str) -> None:
+            log.info("[%d%%] %s", pct, msg)
+            if progress:
+                try:
+                    progress(pct, msg)
+                except Exception:
+                    pass
+
+        try:
+            step(5, "读取线表：%s" % Path(src_path).name)
+            reader = WireListReader(self.template, self.rules)
+            meta, variants, records = reader.read(src_path)
+            result.meta, result.variants = meta, variants
+            log.info("读取完成：%d 行线，%d 个变体", len(records), len(variants))
+
+            step(25, "转换与分组…")
+            rows, stats = build_rows(meta, variants, records, self.rules)
+            log.info("转换完成：%d 输出行", len(rows))
+
+            step(55, "合压端子处理…")
+            crimp, suspects = apply_crimp(rows, self.rules)
+            stats["crimp"] = crimp
+            stats["suspects"] = suspects
+
+            step(65, "生成看板号…")
+            coder = KanbanCoder(self.rules, meta, lookup=self.kanban_lookup)
+            kanban_issues = coder.assign(rows)
+            stats["kanban_placeholder"] = coder.placeholder_used
+
+            step(75, "相同物料聚合…")
+            result.aggregation = aggregate(rows, self.rules)
+
+            step(80, "源数据缺项统计…")
+            stats["source_gaps"] = _source_gaps(rows, self.rules)
+
+            result.rows = rows
+            result.stats = stats
+            result.issues = list(kanban_issues)
+            result.issues.extend(validate(meta, records, rows, self.rules, self.template))
+            result.trace = _trace(rows)
+            log.info("校验：错误 %d、警告 %d", len(result.errors), len(result.warnings))
+
+            if out_path:
+                step(90, "导出 Excel…")
+                result.output_path = export_mbom(result, out_path, self.rules)
+                log.info("已导出：%s", result.output_path)
+
+            step(100, "完成")
+        except ReaderError as e:
+            log.error("读取失败：%s", e)
+            result.issues.append(Issue(level="error", code="READ_FAIL", message=str(e)))
+        except Exception as e:  # 兜底：不让界面崩
+            log.exception("转换异常")
+            result.issues.append(Issue(level="error", code="PIPELINE_FAIL",
+                                       message="转换异常：%s" % e))
+        result.elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        return result
+
+
+# ---------------------------------------------------------------- 辅助
+def _source_gaps(rows: list[dict], rules: dict) -> list[dict]:
+    gaps: list[dict] = []
+    for row in rows:
+        code = row.get("图纸号", NULL)
+        mat = category(row.get("材料名称", ""), rules)
+        is_bought = mat in ("天线", "气囊总成")
+        for cavk, termk in (("孔位1", "端子1"), ("孔位2", "端子2")):
+            if not is_bought and not is_rl(row.get(cavk), rules) and row.get(termk) == NULL:
+                gaps.append({"回路号": code, "材料名称": row.get("材料名称"),
+                             "缺失字段": termk, "说明": "连接器端缺端子型号（源表该格为空）",
+                             "源表行号": row.get("_src")})
+        if row.get("规格") == NULL:
+            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "规格",
+                         "说明": "源表线径为空", "源表行号": row.get("_src")})
+        if row.get("颜色") == NULL:
+            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "颜色",
+                         "说明": "源表颜色为空", "源表行号": row.get("_src")})
+        if row.get("客户号") == NULL:
+            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "客户号",
+                         "说明": "源表供应商零件号为空", "源表行号": row.get("_src")})
+        if mat == "压接线" and row.get("_pat_zero"):
+            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "变体标记",
+                         "说明": "源表 12 个变体列都没有 X（无变体归属），已按首个配置组排列",
+                         "源表行号": row.get("_src")})
+    return gaps
+
+
+def _trace(rows: list[dict]) -> list[dict]:
+    out = []
+    for i, row in enumerate(rows, start=1):
+        out.append({
+            "输出行号": i,
+            "源表行号": row.get("_src"),
+            "回路号": row.get("图纸号"),
+            "材料名称": row.get("材料名称"),
+            "焊点代号": row.get("焊点代号"),
+            "配置组": row.get("_grp_pat") or row.get("_pat"),
+            "看板号2": row.get("看板号2"),
+            "看板号1": row.get("看板号1"),
+        })
+    return out
