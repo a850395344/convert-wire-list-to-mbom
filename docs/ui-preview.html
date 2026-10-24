@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>线表转 MBOM · 界面设计预览（非 Qt 实际截图）</title>
+<style>
+  :root{
+    --bg:#EEF1F5; --surface:#FFFFFF; --surface-alt:#F7F9FB; --sunken:#E7EBF0;
+    --ink:#0F1A26; --ink-soft:#182634; --ink-text:#D7E1EC; --ink-dim:#8FA2B6; --ink-line:#26374A;
+    --text:#17212B; --text-2:#56677A; --text-3:#8698AA;
+    --primary:#2563EB; --accent:#F59E0B; --success:#16A34A; --danger:#DC2626;
+    --border:#D9E1EA; --grid:#E6ECF3; --radius:6px; --rsm:4px;
+    --t-fast:120ms; --t-normal:180ms; --t-emph:240ms;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;font-size:13px}
+  .note{background:#FFF7E6;border-bottom:1px solid #F0D9A8;color:#7A5300;
+        padding:6px 16px;font-size:12px;display:flex;gap:8px;align-items:center}
+  .note b{font-weight:700}
+  .topbar{height:60px;background:var(--surface);border-bottom:1px solid var(--border);
+          display:flex;align-items:center;gap:10px;padding:0 16px}
+  .mark{width:32px;height:32px;border-radius:var(--radius);background:var(--ink);color:var(--ink-text);
+        display:grid;place-items:center;font-weight:700;font-size:15px}
+  .brand{font-size:15px;font-weight:700}
+  .pill{color:var(--primary);background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.2);
+        border-radius:10px;padding:1px 8px;font-size:11px}
+  .steps{flex:1;display:flex;align-items:center;gap:0;padding:0 14px;min-width:380px}
+  .step{display:flex;align-items:center;gap:7px;color:var(--text-3);font-size:12px}
+  .dot{width:18px;height:18px;border-radius:50%;border:1px solid var(--border);
+       background:var(--surface-alt);display:grid;place-items:center;font-size:11px;font-weight:700}
+  .step.done .dot{background:var(--success);border-color:var(--success);color:#fff}
+  .step.active .dot{background:var(--primary);border-color:var(--primary);color:#fff}
+  .step.done,.step.active{color:var(--text)}
+  .line{height:2px;flex:1;min-width:24px;background:var(--border);margin:0 8px;border-radius:1px}
+  .line.done{background:var(--success)}
+  .top-actions{margin-left:auto;display:flex;gap:2px}
+  .top-actions button{background:transparent;border:none;color:var(--text-2);font-size:12px;
+                      padding:6px 10px;border-radius:var(--rsm);cursor:pointer;
+                      transition:background var(--t-fast),color var(--t-fast)}
+  .top-actions button:hover{background:var(--surface-alt);color:var(--text)}
+  .body{display:flex;height:calc(100vh - 60px - 26px - 30px)}
+  .sidebar{width:304px;background:var(--ink);color:var(--ink-text);padding:16px 16px 14px;
+           display:flex;flex-direction:column;gap:10px}
+  .sect{color:var(--ink-dim);font-size:11px;font-weight:600;letter-spacing:1px;margin-top:2px}
+  .btn{border-radius:var(--rsm);border:1px solid var(--border);background:var(--surface);
+       color:var(--text);padding:8px 14px;font-size:13px;cursor:pointer;
+       transition:background var(--t-fast),border-color var(--t-fast),transform var(--t-fast)}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;
+               padding:10px 16px}
+  .btn.primary:hover{background:#1D4FD1}
+  .btn.primary:active{transform:translateY(1px)}
+  .btn.ghost-dark{background:transparent;color:var(--ink-text);border-color:var(--ink-line);
+                  padding:8px 12px;text-align:left}
+  .btn.ghost-dark:hover{background:var(--ink-soft);border-color:#3C5470}
+  .file{background:var(--ink-soft);border:1px solid var(--ink-line);border-radius:var(--rsm);
+        padding:8px 10px;font-size:12px;color:var(--ink-text);
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .combo{background:var(--ink-soft);border:1px solid var(--ink-line);border-radius:var(--rsm);
+         padding:6px 10px;min-height:32px;color:var(--ink-text);font-size:12px}
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tile{background:var(--ink-soft);border:1px solid var(--ink-line);border-radius:var(--rsm);
+        padding:8px 10px}
+  .tile .name{color:var(--ink-dim);font-size:11px}
+  .tile .value{color:#fff;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+  .side-foot{margin-top:auto;color:var(--ink-dim);font-size:11px;line-height:1.6}
+  .hr{height:1px;background:var(--ink-line);margin:6px 0}
+  .workspace{flex:1;padding:12px 16px 10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .ws-head{display:flex;align-items:center}
+  .ws-title{font-size:14px;font-weight:600}
+  .ws-state{margin-left:auto;color:var(--text-3);font-size:12px}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--border)}
+  .tab{padding:8px 14px;color:var(--text-2);cursor:pointer;border-bottom:2px solid transparent;
+       font-size:13px;transition:color var(--t-fast),border-color var(--t-fast)}
+  .tab:hover{color:var(--text)}
+  .tab.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
+  .panel{flex:1;background:var(--surface);border:1px solid var(--border);
+         border-radius:var(--radius);overflow:auto;min-height:0}
+  table{border-collapse:collapse;width:100%;font-size:12px}
+  th{background:var(--surface-alt);color:var(--text-2);font-size:11px;font-weight:600;
+     text-align:center;padding:6px 8px;border-bottom:1px solid var(--border);
+     border-right:1px solid var(--grid);position:sticky;top:0}
+  td{padding:3px 8px;text-align:center;border-bottom:1px solid var(--grid);
+     color:var(--text);white-space:nowrap}
+  tr:nth-child(even) td{background:var(--surface-alt)}
+  td.sep{color:var(--text-3)}
+  tr.hl td:first-child{box-shadow:inset 3px 0 0 var(--primary)}
+  .statusbar{height:30px;background:var(--surface);border-top:1px solid var(--border);
+             display:flex;align-items:center;gap:12px;padding:0 12px;color:var(--text-2);font-size:12px}
+  .status-pill{border-radius:10px;padding:2px 10px;font-size:12px;
+               background:var(--surface-alt);border:1px solid var(--border);color:var(--text-2)}
+  .status-pill.ok{color:var(--success);background:rgba(22,163,74,.08);border-color:rgba(22,163,74,.27)}
+  .status-pill.running{color:#0284C7;background:rgba(2,132,199,.08);border-color:rgba(2,132,199,.27)}
+  .progress{width:240px;height:6px;background:var(--sunken);border-radius:3px;overflow:hidden}
+  .progress i{display:block;height:100%;width:100%;background:var(--primary);border-radius:3px;
+              transform:scaleX(0);transform-origin:left;transition:transform 400ms ease}
+  .elapsed{color:var(--text-3)}
+  .counts{margin-left:auto}
+  .toast{position:fixed;right:24px;bottom:44px;background:var(--surface);border:1px solid var(--border);
+         border-radius:var(--radius);box-shadow:0 8px 24px rgba(15,26,38,.12);
+         padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:12px;
+         opacity:0;transform:translateY(10px);transition:opacity var(--t-normal),transform var(--t-normal);
+         pointer-events:none}
+  .toast.show{opacity:1;transform:translateY(0)}
+  .toast .dotc{width:8px;height:8px;border-radius:4px;background:var(--success)}
+  .demo{background:var(--surface);border-top:1px solid var(--border);display:flex;gap:10px;
+        align-items:center;padding:8px 16px;font-size:12px;color:var(--text-2)}
+  .demo button{border:1px solid var(--border);background:var(--surface);border-radius:var(--rsm);
+               padding:5px 10px;cursor:pointer;color:var(--text-2)}
+  .demo button:hover{background:var(--surface-alt);color:var(--text)}
+  .metric-anim{transition:color var(--t-emph)}
+</style>
+</head>
+<body>
+<div class="note">
+  <b>设计预览</b>
+  <span>这是用 HTML 还原的新界面版式与配色，<b>不是 Qt 程序的实际截图</b>（本环境无法运行 PySide6）。
+        实际效果以你机器上 <code>python run_gui.py</code> 为准；点下方「播放一段转换完成」可看动效节奏。</span>
+</div>
+
+<div class="topbar">
+  <div class="mark">W</div>
+  <div class="brand">线表转 MBOM</div>
+  <div class="pill">v1.1.0</div>
+  <div class="steps">
+    <div class="step done"><span class="dot">✓</span>导入线表</div>
+    <div class="line done"></div>
+    <div class="step active"><span class="dot">2</span>校验转换</div>
+    <div class="line"></div>
+    <div class="step"><span class="dot">3</span>预览审核</div>
+    <div class="line"></div>
+    <div class="step"><span class="dot">4</span>导出 MBOM</div>
+  </div>
+  <div class="top-actions">
+    <button>版本日志</button><button>检查更新</button><button>历史记录</button>
+    <button>设置</button><button>关于</button>
+  </div>
+</div>
+
+<div class="body">
+  <aside class="sidebar">
+    <div class="sect">任务</div>
+    <button class="btn primary">打开线表…</button>
+    <div class="file">线表：8320205FJ1_地板线束总成_回路表.xls</div>
+    <div class="sect" style="margin-top:4px">模板</div>
+    <div class="combo">捷翼回路表（F57A 地板线束模板）</div>
+    <div class="sect" style="margin-top:8px">执行</div>
+    <button class="btn primary">开始转换</button>
+    <button class="btn ghost-dark">导出 MBOM…</button>
+    <div class="sect" style="margin-top:10px">本次结果</div>
+    <div class="metrics">
+      <div class="tile"><div class="name">输出行</div><div class="value" id="m-rows">849</div></div>
+      <div class="tile"><div class="name">错误</div><div class="value" id="m-err">0</div></div>
+      <div class="tile"><div class="name">警告</div><div class="value" id="m-warn">17</div></div>
+      <div class="tile"><div class="name">组数</div><div class="value" id="m-group">139</div></div>
+    </div>
+    <div class="side-foot">
+      <div class="hr"></div>
+      数据目录：%LOCALAPPDATA%\wire2mbom<br>
+      拖拽线表文件到窗口也可以导入
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <div class="ws-head">
+      <div class="ws-title">MBOM 预览</div>
+      <div class="ws-state" id="ws-state">转换完成 · 可预览/导出</div>
+    </div>
+    <div class="tabs">
+      <div class="tab active">MBOM 预览</div>
+      <div class="tab">校验问题</div>
+      <div class="tab">物料汇总</div>
+      <div class="tab">来源追溯</div>
+      <div class="tab">日志</div>
+    </div>
+    <div class="panel">
+      <table>
+        <thead>
+          <tr><th>材料名称</th><th>图纸号</th><th>规格</th><th>颜色</th><th>下料长度</th>
+              <th>焊点代号</th><th>焊点方向</th><th>看板号2</th><th>看板号3</th><th>变体…</th></tr>
+        </thead>
+        <tbody id="rows">
+          <tr class="hl"><td>压接线</td><td>RD427</td><td>0.5</td><td>黑</td><td>420</td>
+              <td>BDS018</td><td>R</td><td>W20205F100001</td><td>W30205F100001</td><td>…</td></tr>
+          <tr><td>压接线</td><td>RD427A</td><td>0.5</td><td>黑</td><td>365</td>
+              <td>BDS018</td><td>R</td><td>W20205F100001</td><td>W30205F100001</td><td>…</td></tr>
+          <tr><td>压接线</td><td>RD427C</td><td>0.5</td><td>红</td><td>298</td>
+              <td>BDS018</td><td>L</td><td>W20205F100001</td><td>W30205F100001</td><td>…</td></tr>
+          <tr><td class="sep">-</td><td class="sep">-</td><td class="sep">-</td><td class="sep">-</td>
+              <td class="sep">-</td><td class="sep">-</td><td class="sep">-</td><td class="sep">-</td>
+              <td class="sep">-</td><td class="sep">-</td></tr>
+          <tr class="hl"><td>压接线</td><td>RD427</td><td>0.5</td><td>黑</td><td>420</td>
+              <td>BDS018</td><td>R</td><td>W20205F100002</td><td>W30205F100003</td><td>…</td></tr>
+          <tr><td>压接线</td><td>RD427A</td><td>0.5</td><td>黑</td><td>365</td>
+              <td>BDS018</td><td>R</td><td>W20205F100002</td><td>W30205F100003</td><td>…</td></tr>
+          <tr><td>压接线</td><td>RD427CB</td><td>0.5</td><td>蓝</td><td>412</td>
+              <td>BDS018</td><td>L</td><td>W20205F100002</td><td>W30205F100003</td><td>…</td></tr>
+          <tr><td>压接线</td><td>RD427D</td><td>0.5</td><td>绿</td><td>327</td>
+              <td>BDS018</td><td>L</td><td>W20205F100002</td><td>W30205F100003</td><td>…</td></tr>
+          <tr><td class="sep">-</td><td class="sep">-</td><td class="sep">-</td><td class="sep">-</td>
+              <td class="sep">-</td><td class="sep">-</td><td class="sep">-</td><td class="sep">-</td>
+              <td class="sep">-</td><td class="sep">-</td></tr>
+          <tr><td>双绞压接线TW368</td><td>CAI1N</td><td>0.35</td><td>黄</td><td>860</td>
+              <td>BDS243</td><td>R</td><td>W20205F100003</td><td>W30205F100004</td><td>…</td></tr>
+          <tr><td>双绞压接线TW047</td><td>CAI1-1</td><td>0.35</td><td>绿</td><td>905</td>
+              <td>BDS243</td><td>L</td><td>W20205F100004</td><td>W30205F100004</td><td>…</td></tr>
+          <tr><td>双绞压接线TW072</td><td>CAI1C</td><td>0.35</td><td>白</td><td>1010</td>
+              <td>BDS114&amp;BDS243</td><td>R&amp;L</td><td>W20205F100005</td>
+              <td style="color:var(--accent)">过桥组</td><td>…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<div class="statusbar">
+  <span class="status-pill ok" id="pill">转换完成</span>
+  <div class="progress"><i id="bar"></i></div>
+  <span class="elapsed">耗时 2.73 s</span>
+  <span class="counts">行 849 ｜ 错误 0 ｜ 警告 17</span>
+</div>
+
+<div class="toast" id="toast"><span class="dotc"></span><span id="toast-text">转换完成：849 行，17 个警告</span></div>
+
+<div class="demo">
+  <button id="play">▶ 播放一段转换完成</button>
+  <span>动效：进度条 180ms 平滑推进 → 步骤滑到「预览审核」→ 指标数字滚动 → Toast 滑入</span>
+</div>
+
+<script>
+  const bar = document.getElementById('bar');
+  const pill = document.getElementById('pill');
+  const toast = document.getElementById('toast');
+  const toastText = document.getElementById('toast-text');
+  const targets = {rows:849, err:0, warn:17, group:139};
+  const els = {rows:document.getElementById('m-rows'), err:document.getElementById('m-err'),
+               warn:document.getElementById('m-warn'), group:document.getElementById('m-group')};
+  let playing = false;
+
+  function count(el, to, dur=360){
+    const from = parseInt(el.textContent) || 0;
+    const t0 = performance.now();
+    function tick(t){
+      const k = Math.min(1, (t - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      el.textContent = Math.round(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  document.getElementById('play').addEventListener('click', () => {
+    if (playing) return;
+    playing = true;
+    // 1) 进度条：清零后平滑到 100%
+    bar.style.transition = 'none';
+    bar.style.transform = 'scaleX(0)';
+    pill.className = 'status-pill running';
+    pill.textContent = '转换中';
+    requestAnimationFrame(() => {
+      bar.style.transition = 'transform 900ms cubic-bezier(.2,.7,.2,1)';
+      bar.style.transform = 'scaleX(1)';
+    });
+    // 2) 完成：胶囊变色 + 指标滚动 + Toast
+    setTimeout(() => {
+      pill.className = 'status-pill ok';
+      pill.textContent = '转换完成';
+      count(els.rows, targets.rows);
+      count(els.warn, targets.warn);
+      count(els.group, targets.group);
+      toastText.textContent = '转换完成：849 行，17 个警告';
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2400);
+      setTimeout(() => { playing = false; }, 2600);
+    }, 950);
+  });
+</script>
+</body>
+</html>

@@ -173,3 +173,23 @@ def current_version() -> str:
         return __version__
     except Exception:
         return "0.0.0"
+
+
+def changelog_path() -> Path:
+    """CHANGELOG.md 位置：exe 同级 > 内置资源 > 项目根。"""
+    cands = [app_dir() / "CHANGELOG.md", Path.cwd() / "CHANGELOG.md"]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        cands.insert(1, Path(meipass) / "CHANGELOG.md")
+    cands.append(app_dir().parent / "CHANGELOG.md")
+    for p in cands:
+        if p and p.exists():
+            return p
+    return cands[0]
+
+
+def read_changelog_text() -> str:
+    try:
+        return changelog_path().read_text(encoding="utf-8")
+    except Exception:
+        return "# 版本日志\n\n（未找到 CHANGELOG.md）"

@@ -33,7 +33,12 @@ wire2mbom/
 │  │  ├─ pipeline.py           # 流水线：读取→校验→转换→编码→聚合→导出
 │  │  └─ export.py             # Excel 导出（MBOM + 6 个辅助页）
 │  ├─ storage/                 # SQLite（历史/设置/模板/看板地址）+ 日志
-│  ├─ ui/                      # PySide6 界面（main_window / worker / settings）
+│  ├─ ui/                      # PySide6 界面
+│  │  ├─ theme.py              # 设计变量 + 全局 QSS（改颜色/圆角/字号只改这里）
+│  │  ├─ widgets.py            # 步骤指示器 / Toast / 指标块 / 空状态
+│  │  ├─ animations.py         # 三处基本动效（可关闭）
+│  │  ├─ main_window.py        # 主窗口（控制台 + 工作台）
+│  │  └─ changelog_dialog.py   # 版本日志
 │  ├─ updater/                 # Gitee 检查/下载 + 独立 Updater
 │  └─ cli.py
 ├─ tests/test_core.py          # pytest 用例
@@ -66,6 +71,9 @@ python run_cli.py check-update
 ```
 
 界面流程：**打开线表 → 选模板 → 转换 → 看「校验问题/预览/物料汇总/来源追溯」→ 导出 MBOM**。
+
+快捷键：打开 `Ctrl+O`、转换 `Ctrl+Enter`、导出 `Ctrl+E`、版本日志 `Ctrl+L`、检查更新 `F5`；
+也可以把 `.xls/.xlsx` 直接拖进窗口。
 
 ## 4. 测试
 
@@ -133,7 +141,25 @@ BDS018 2 组/7 行、BDS137 2 组/8 行、BDS265 2 组/15 行、BDS207 1 组/5 �
   - 表：`runs`（转换历史）、`issues`（问题）、`settings`、`templates`、`kanban_address`、`logs`
 - 日志：`%LOCALAPPDATA%\wire2mbom\logs\app.log`（2MB×5 轮转）；界面「日志」页实时显示
 
-## 8. 打包 exe（onedir 优先）
+## 8. 界面与动效（v1.1.0）
+
+- 设计北极星「仪表台」：左侧深色控制台放任务与结果，右侧浅色高密度工作台放数据；
+  所有颜色/字号/圆角/动效时长集中在 `src/wire2mbom/ui/theme.py`，页面不写死取值。
+- 步骤指示器：导入线表 → 校验转换 → 预览审核 → 导出 MBOM，完成段画勾、当前段滑动过渡。
+- 三处基本动效：进度条平滑推进 + 结果数字滚动；标签页切换淡入；首次进入依次出场。
+- Toast 结果提示：转换完成/导出成功/错误从右下角滑入，不打断操作。
+- 空状态、拖拽导入、状态胶囊（就绪/转换中/完成/有错误/已导出）。
+- 设置里可关闭「界面动效」，关闭后所有状态直接到位、内容不变。
+- 设计说明与验收清单见 `docs/UI设计说明.md`。
+
+## 9. 版本日志
+
+- 顶栏「版本日志」（`Ctrl+L`）读取 `CHANGELOG.md`（Markdown 渲染），显示当前版本；
+- CLI：`python run_cli.py changelog`；
+- 在线升级时，Gitee Release 的更新说明会显示在更新确认框里；
+- 发版流程：改 `version.py` → 更新 `CHANGELOG.md` → 打包 → Gitee Release。
+
+## 10. 打包 exe（onedir 优先）
 
 ### PyInstaller（推荐）
 
@@ -146,6 +172,18 @@ powershell -ExecutionPolicy Bypass -File packaging\build_pyinstaller.ps1
 - `dist\wire2mbom\Updater.exe`（独立更新器）
 - `packaging\release\wire2mbom-<version>.zip`（发布包）
 
+### 安装包（Inno Setup，安装时请求管理员权限）
+
+```powershell
+# 先装 Inno Setup 6（https://jrsoftware.org/isdl.php），然后一键：
+powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
+```
+
+产物：`packaging\release\wire2mbom-setup-<version>.exe`
+- `PrivilegesRequired=admin`：**安装时向用户弹出 UAC，请求管理员权限**，装到 `Program Files\wire2mbom`；
+- 创建开始菜单/可选桌面快捷方式，自带卸载程序；
+- 发布包自动排除 `config/updater.local.json`（令牌不进安装包）。
+
 ### Nuitka（备选）
 
 ```powershell
@@ -156,7 +194,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_nuitka.ps1
 
 > 打包脚本最后会**删除发布目录里的 `config\updater.local.json`**（令牌不进发布包）。
 
-## 9. 在线更新（Gitee Release）
+## 11. 在线更新（Gitee Release）
 
 - 主程序启动时（可在设置里关）调用 Gitee API 检查最新 Release：
   `https://gitee.com/api/v5/repos/<owner>/<repo>/releases/latest`
@@ -174,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_nuitka.ps1
 
 > ⚠️ **安全提示**：私人令牌已写入 `config/updater.local.json`（已 `.gitignore`、打包脚本会删除）。由于令牌曾在聊天里明文出现过，建议到 Gitee「设置 → 私人令牌」**重置一次**，再把新令牌填进该文件。
 
-## 10. 已知待补（与业务确认）
+## 12. 已知待补（与业务确认）
 
 | 项 | 状态 |
 | --- | --- |
@@ -185,7 +223,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_nuitka.ps1
 | 屏蔽层引线 MC231 归类 | 当前按「屏蔽层引线」，如应为「屏蔽线MC231」改 `material_rules` 即可 |
 | 天线/气囊「仅第一行写型号」 | 当前每行都写，正式版按备注总成号分组处理 |
 
-## 11. 常见问题
+## 13. 常见问题
 
 - **读不了 .xls**：`pip install xlrd`；或把线表另存为 .xlsx。
 - **模板不匹配（找不到列）**：检查模板 `header_row` 和列名别名；程序会在表头附近 10 行自动找表头。

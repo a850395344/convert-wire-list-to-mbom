@@ -12,7 +12,8 @@ a = Analysis(
     [str(PROJ / "run_gui.py")],
     pathex=[str(PROJ / "src")],
     binaries=[],
-    datas=[(str(PROJ / "config"), "config")],
+    datas=[(str(PROJ / "config"), "config"),
+           (str(PROJ / "CHANGELOG.md"), ".")],
     hiddenimports=[
         "wire2mbom.ui.app", "wire2mbom.ui.main_window", "wire2mbom.ui.settings_dialog",
         "wire2mbom.ui.worker", "wire2mbom.updater.gitee", "wire2mbom.updater.main",

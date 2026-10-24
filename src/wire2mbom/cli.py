@@ -59,6 +59,12 @@ def cmd_templates(_args) -> int:
     return 0
 
 
+def cmd_changelog(_args) -> int:
+    text = loader.read_changelog_text()
+    print(text)
+    return 0
+
+
 def cmd_check_update(_args) -> int:
     from .updater.gitee import check_latest
     cfg = loader.load_updater()
@@ -92,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p3 = sub.add_parser("check-update", help="检查 Gitee 最新 Release")
     p3.set_defaults(func=cmd_check_update)
+
+    p4 = sub.add_parser("changelog", help="打印版本日志（CHANGELOG.md）")
+    p4.set_defaults(func=cmd_changelog)
 
     args = ap.parse_args(argv)
     if args.cmd == "convert" and not args.out:
