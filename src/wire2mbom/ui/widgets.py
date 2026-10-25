@@ -404,7 +404,7 @@ class DropZone(QFrame):
         self.lbl_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_title.setFont(make_font(TOKENS.fs_subtitle, QFont.Weight.Medium))
         lay.addWidget(self.lbl_title)
-        self.lbl_hint = QLabel("支持 .xls / .xlsx / .xlsm · 模板在「设置」里切换", self)
+        self.lbl_hint = QLabel("支持 .xls / .xlsx / .xlsm · 模板在左侧「模板」下拉切换", self)
         self.lbl_hint.setObjectName("CardHint")
         self.lbl_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.lbl_hint)
@@ -457,13 +457,61 @@ class DropZone(QFrame):
         self.style().polish(self)
 
 
+# ---------------------------------------------------------------- ToggleSwitch
+class ToggleSwitch(QWidget):
+    """36×20 圆角开关：开=绿轨道+白滑块，关=灰轨道，滑块 160ms 滑动。"""
+
+    toggled = Signal(bool)
+
+    def __init__(self, parent=None, checked: bool = False):
+        super().__init__(parent)
+        self.setFixedSize(38, 22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._checked = bool(checked)
+        self._offset = 1.0 if checked else 0.0
+
+    def isChecked(self) -> bool:
+        return self._checked
+
+    def setChecked(self, value: bool) -> None:
+        self._checked = bool(value)
+        end = 1.0 if self._checked else 0.0
+        anim = QVariantAnimation(self)
+        anim.setDuration(TOKENS.t_fast)
+        anim.setStartValue(self._offset)
+        anim.setEndValue(end)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.valueChanged.connect(lambda v: (setattr(self, "_offset", float(v)), self.update()))
+        anim.start()
+        self._anim = anim
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setChecked(not self._checked)
+            self.toggled.emit(self._checked)
+        super().mousePressEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        from PySide6.QtGui import QColor, QPainter
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(Qt.PenStyle.NoPen)
+        track = QColor(TOKENS.primary) if self._checked else QColor("#D3D8E0")
+        p.setBrush(track)
+        p.drawRoundedRect(1, 3, 36, 16, 8, 8)
+        x = 4 + self._offset * 18
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(x, 4, 14, 14)
+        p.end()
+
+
 # ---------------------------------------------------------------- Toast
 class Toast(QWidget):
     """轻量提示：右下角滑入，自动消失；同一时间只保留一条。"""
 
     _current: "Toast | None" = None
 
-    def __init__(self, host: QWidget, text: str, kind: str = "info", msec: int = 2600):
+    def __init__(self, host: QWidget, text: str, kind: str = "info", msec: int = 2200):
         super().__init__(host)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._host = host
@@ -499,6 +547,8 @@ class Toast(QWidget):
 
         self.adjustSize()
         self._place()
+        end_pos = self.pos()
+        self.move(end_pos.x() + 24, end_pos.y())
         self.show()
         self.raise_()
         eff = QGraphicsOpacityEffect(self)
@@ -510,6 +560,13 @@ class Toast(QWidget):
         fade.setStartValue(0.0)
         fade.setEndValue(1.0)
         fade.start()
+        slide = QPropertyAnimation(self, b"pos", self)
+        slide.setDuration(TOKENS.t_normal)
+        slide.setStartValue(self.pos())
+        slide.setEndValue(end_pos)
+        slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        slide.start()
+        self._slide = slide
         QTimer.singleShot(msec, self._close)
 
     def _place(self) -> None:
@@ -517,7 +574,7 @@ class Toast(QWidget):
         margin = TOKENS.s5
         offset = getattr(host, "toast_right_offset", 0)
         x = max(0, host.width() - self.width() - margin - offset)
-        y = max(0, host.height() - self.height() - margin - 32)
+        y = 86  # 顶栏下方，避免覆盖表格数据
         self.move(x, y + 10)
 
     def _close(self) -> None:
@@ -528,6 +585,15 @@ class Toast(QWidget):
         fade.finished.connect(self.deleteLater)
         fade.start()
         self._close_anim = fade
+
+    @classmethod
+    def dismiss(cls) -> None:
+        if cls._current is not None:
+            try:
+                cls._current.deleteLater()
+            except Exception:
+                pass
+            cls._current = None
 
     @classmethod
     def show_toast(cls, host: QWidget, text: str, kind: str = "info") -> None:

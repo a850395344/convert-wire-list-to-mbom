@@ -1,21 +1,18 @@
 # -*- coding: utf-8 -*-
-"""设置：更新源 / 令牌 / 启动检查更新 / 界面动效 / 目录入口。"""
+"""设置：软件更新 / 界面动效 / 数据目录（面向一线，不暴露开发配置）。"""
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QHBoxLayout,
+                               QLabel, QPushButton, QVBoxLayout)
 
 from ..config import loader
 from ..storage.db import Database
 from . import animations
-from .theme import TOKENS
-from .widgets import hline
+from .widgets import ToggleSwitch
 
 
 class SettingsDialog(QDialog):
@@ -23,67 +20,86 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.db = db
         self.setWindowTitle("设置")
-        self.resize(640, 520)
+        self.resize(660, 430)
         self._build()
+
+    def _section(self, title: str) -> tuple[QFrame, QVBoxLayout]:
+        card = QFrame(self)
+        card.setObjectName("SettingsSection")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+        lbl = QLabel(title, card)
+        lbl.setObjectName("SectionTitle")
+        lay.addWidget(lbl)
+        return card, lay
 
     def _build(self) -> None:
         cfg = loader.load_updater()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 16)
-        lay.setSpacing(12)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(14)
 
         title = QLabel("设置", self)
         title.setObjectName("DialogTitle")
         lay.addWidget(title)
-        hint = QLabel("更新源与界面偏好；令牌只保存在本机 config/updater.local.json。", self)
+        hint = QLabel("软件更新、界面动效与数据目录。", self)
         hint.setObjectName("DialogHint")
         lay.addWidget(hint)
-        lay.addWidget(hline(self))
 
-        form = QFormLayout()
-        form.setSpacing(10)
-        self.ed_owner = QLineEdit(str(cfg.get("owner", "")), self)
-        self.ed_repo = QLineEdit(str(cfg.get("repo", "")), self)
-        self.ed_token = QLineEdit(str(cfg.get("token", "")), self)
-        self.ed_token.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ed_token.setPlaceholderText("私有仓库才需要；公开仓库留空")
-        self.ed_pattern = QLineEdit(str(cfg.get("asset_pattern", "wire2mbom-{version}.zip")), self)
-        self.chk_start = QCheckBox("启动时检查更新", self)
-        self.chk_start.setChecked(bool(cfg.get("check_on_start", True)))
-        self.chk_anim = QCheckBox("界面动效（关闭后状态直接到位，内容不变）", self)
-        self.chk_anim.setChecked(bool(self.db.get_setting("ui.animations", True)))
+        card, box = self._section("软件更新")
+        row0 = QHBoxLayout()
+        lab0 = QLabel("启动时检查新版本", card)
+        row0.addWidget(lab0)
+        row0.addStretch(1)
+        self.sw_start = ToggleSwitch(card, bool(cfg.get("check_on_start", True)))
+        row0.addWidget(self.sw_start)
+        box.addLayout(row0)
+        note = QLabel("更新源由管理员维护；发现新版本会提示，不会自动覆盖。", card)
+        note.setObjectName("CardHint")
+        note.setWordWrap(True)
+        box.addWidget(note)
+        lay.addWidget(card)
 
-        form.addRow("Gitee owner：", self.ed_owner)
-        form.addRow("Gitee repo：", self.ed_repo)
-        form.addRow("访问令牌：", self.ed_token)
-        form.addRow("更新包命名：", self.ed_pattern)
-        form.addRow("", self.chk_start)
-        form.addRow("", self.chk_anim)
-        lay.addLayout(form)
+        card2, box2 = self._section("界面")
+        row1 = QHBoxLayout()
+        lab1 = QLabel("界面动效", card2)
+        row1.addWidget(lab1)
+        hint1 = QLabel("关闭后直接到位，内容不变", card2)
+        hint1.setObjectName("CardHint")
+        row1.addWidget(hint1)
+        row1.addStretch(1)
+        self.sw_anim = ToggleSwitch(card2, bool(self.db.get_setting("ui.animations", True)))
+        row1.addWidget(self.sw_anim)
+        box2.addLayout(row1)
+        lay.addWidget(card2)
 
-        info = QLabel("配置目录：%s\n数据目录：%s\n看板地址数据：%d 条"
-                      % (loader.config_dir(), loader.data_dir(), self.db.kanban_count()), self)
-        info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        info.setWordWrap(True)
-        info.setStyleSheet("color:%s;font-size:12px;" % TOKENS.text_tertiary)
-        lay.addWidget(info)
-
+        card3, box3 = self._section("数据目录")
         row = QHBoxLayout()
-        btn_log = QPushButton("打开日志目录", self)
+        btn_log = QPushButton("打开日志目录", card3)
         btn_log.setObjectName("Ghost")
         btn_log.clicked.connect(self._open_logs)
-        btn_cfg = QPushButton("打开配置目录", self)
+        btn_cfg = QPushButton("打开配置目录", card3)
         btn_cfg.setObjectName("Ghost")
         btn_cfg.clicked.connect(self._open_config)
         row.addWidget(btn_log)
         row.addWidget(btn_cfg)
         row.addStretch(1)
-        lay.addLayout(row)
+        box3.addLayout(row)
+        lay.addWidget(card3)
+        lay.addStretch(1)
 
         bb = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel, self)
-        bb.button(QDialogButtonBox.StandardButton.Save).setText("保存")
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        save = bb.button(QDialogButtonBox.StandardButton.Save)
+        save.setText("保存")
+        save.setStyleSheet(
+            "QPushButton{background:#1F7E53;color:#FFFFFF;border:1px solid #1F7E53;"
+            "border-radius:8px;padding:8px 18px;font-weight:600;}"
+            "QPushButton:hover{background:#249160;border-color:#249160;}"
+            "QPushButton:pressed{background:#155A3B;}")
+        cancel = bb.button(QDialogButtonBox.StandardButton.Cancel)
+        cancel.setText("取消")
         bb.accepted.connect(self._save)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -95,28 +111,15 @@ class SettingsDialog(QDialog):
         _open_path(str(loader.config_dir()))
 
     def _save(self) -> None:
-        patch = {
-            "owner": self.ed_owner.text().strip(),
-            "repo": self.ed_repo.text().strip(),
-            "asset_pattern": self.ed_pattern.text().strip() or "wire2mbom-{version}.zip",
-            "check_on_start": self.chk_start.isChecked(),
-        }
-        token = self.ed_token.text().strip()
-        if token:
-            patch["token"] = token
-        loader.save_updater_local(patch)
-        try:
-            p = loader.config_dir() / "updater.json"
-            cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-            cfg["owner"] = patch["owner"] or cfg.get("owner", "")
-            cfg["repo"] = patch["repo"] or cfg.get("repo", "")
-            cfg["asset_pattern"] = patch["asset_pattern"]
-            cfg["check_on_start"] = patch["check_on_start"]
-            p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception:
-            pass
-        self.db.set_setting("ui.animations", self.chk_anim.isChecked())
-        animations.set_animations_enabled(self.chk_anim.isChecked())
+        cfg = loader.load_updater()
+        loader.save_updater_local({
+            "owner": cfg.get("owner", ""),
+            "repo": cfg.get("repo", ""),
+            "asset_pattern": cfg.get("asset_pattern", "wire2mbom-{version}.zip"),
+            "check_on_start": self.sw_start.isChecked(),
+        })
+        self.db.set_setting("ui.animations", self.sw_anim.isChecked())
+        animations.set_animations_enabled(self.sw_anim.isChecked())
         self.accept()
 
 
@@ -124,8 +127,6 @@ def _open_path(path: str) -> None:
     try:
         if sys.platform.startswith("win"):
             os.startfile(path)  # noqa: S606
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", path])
         else:
             subprocess.Popen(["xdg-open", path])
     except Exception:

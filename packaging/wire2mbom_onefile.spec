@@ -17,6 +17,7 @@ a = Analysis(
     datas=[
         (str(PROJ / "config"), "config"),
         (str(PROJ / "CHANGELOG.md"), "."),
+           (str(PROJ / "CHANGELOG_USER.md"), "."),
         (str(ASSETS / "app.ico"), "assets"),
     ],
     # .xls / .xlsx 读取库显式带上，避免嵌套 import 漏收
@@ -59,4 +60,6 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(ASSETS / "app.ico"),
+    manifest=str(PROJ / "packaging" / "windows.manifest"),
+    version=str(PROJ / "packaging" / "version_info.txt"),
 )

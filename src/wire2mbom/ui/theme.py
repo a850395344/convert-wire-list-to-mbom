@@ -26,7 +26,7 @@ class Tokens:
     # --- 文字
     text: str = "#1F2329"
     text_secondary: str = "#646A73"
-    text_tertiary: str = "#8F959E"
+    text_tertiary: str = "#6B7280"
     text_inverse: str = "#FFFFFF"
     # --- 动作 / 状态
     primary: str = "#2BA471"
@@ -146,11 +146,11 @@ QPushButton:pressed {{ background: {t.surface_sunken}; }}
 QPushButton:disabled {{ color: {t.text_tertiary}; background: {t.surface_alt};
                         border-color: {t.border}; }}
 QPushButton#Primary {{
-    background: {t.primary}; color: {t.text_inverse}; border: 1px solid {t.primary};
+    background: {t.primary_press}; color: {t.text_inverse}; border: 1px solid {t.primary_press};
     font-weight: 600; padding: 9px 18px;
 }}
 QPushButton#Primary:hover {{ background: {t.primary_hover}; border-color: {t.primary_hover}; }}
-QPushButton#Primary:pressed {{ background: {t.primary_press}; }}
+QPushButton#Primary:pressed {{ background: #155A3B; }}
 QPushButton#Primary:disabled {{ background: #EAEDF1; border-color: #EAEDF1; color: #A9B0B9; }}
 QPushButton#Secondary {{ background: {t.surface}; border-color: {t.border_strong}; }}
 QPushButton#Secondary:disabled {{ color: #A9B0B9; background: {t.surface_alt}; border-color: {t.border}; }}
@@ -159,7 +159,7 @@ QPushButton#Ghost {{ background: transparent; border-color: transparent; color: 
                      padding: 7px 12px; }}
 QPushButton#Ghost:hover {{ background: {t.surface_alt}; color: {t.text}; }}
 QPushButton#Link {{
-    background: transparent; border: none; color: {t.primary};
+    background: transparent; border: none; color: {t.primary_press};
     padding: 2px 4px; font-size: {t.fs_small}px;
 }}
 QPushButton#Link:hover {{ color: {t.primary_hover}; text-decoration: underline; }}
@@ -207,7 +207,7 @@ QTableView {{
     font-size: {t.fs_small}px;
 }}
 QTableView::item {{ padding: 1px 6px; }}
-QHeaderView::section {{
+QHeaderView::section {{ text-align: left;
     background: {t.surface_alt}; color: {t.text_secondary};
     border: none; border-bottom: 1px solid {t.border};
     border-right: 1px solid {t.grid};
@@ -227,9 +227,20 @@ QComboBox {{
     border-radius: {t.radius_sm}px; padding: 6px 10px; min-height: 18px;
 }}
 QComboBox:hover {{ border-color: {t.border_strong}; }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox:disabled {{ background: #F7F8FA; color: {t.text_tertiary}; border-color: #EDEFF2; }}
 QComboBox QAbstractItemView {{
-    background: {t.surface}; border: 1px solid {t.border};
+    background: {t.surface}; color: {t.text};
+    border: 1px solid {t.border}; outline: none;
+    selection-background-color: {t.primary_soft}; selection-color: {t.text};
+}}
+QComboBox QAbstractItemView::item {{
+    min-height: 28px; padding: 2px 10px; color: {t.text};
+}}
+QComboBox QAbstractItemView::item:selected {{
+    background: {t.primary_soft}; color: {t.text};
+}}
+QAbstractItemView {{
+    background: {t.surface}; color: {t.text};
     selection-background-color: {t.primary_soft}; selection-color: {t.text};
     outline: none;
 }}
@@ -243,7 +254,7 @@ QCheckBox::indicator:checked {{ background: {t.primary}; border-color: {t.primar
 /* ---------- 进度 / 滚动条 ---------- */
 QProgressBar {{
     background: {t.surface_sunken}; border: none;
-    border-radius: 3px; height: 6px; text-align: center; color: transparent;
+    border-radius: 3px; height: 10px; text-align: center; color: transparent;
 }}
 QProgressBar::chunk {{ background: {t.primary}; border-radius: 3px; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
@@ -266,6 +277,18 @@ QDialog {{ background: {t.surface}; }}
 QDialog QLabel#DialogTitle {{ font-size: 18px; font-weight: 700; }}
 QDialog QLabel#DialogHint {{ color: {t.text_tertiary}; font-size: {t.fs_small}px; }}
 QDialogButtonBox QPushButton {{ min-width: 84px; }}
+QDialogButtonBox QPushButton#Primary {{
+    background: {t.primary_press}; color: {t.text_inverse};
+    border: 1px solid {t.primary_press}; font-weight: 600;
+}}
+QDialogButtonBox QPushButton#Primary:hover {{ background: {t.primary_hover}; }}
+
+QFrame#SettingsSection {{ background: {t.surface}; border: 1px solid {t.border};
+                           border-radius: {t.radius}px; }}
+QLabel#SectionTitle {{ font-size: {t.fs_body}px; font-weight: 600; color: {t.text}; }}
+QToolButton#Disclosure {{ border: none; background: transparent; color: {t.text_secondary};
+                          padding: 2px 4px; }}
+QToolButton#Disclosure:hover {{ color: {t.text}; }}
 
 /* ---------- 空状态 ---------- */
 QLabel#EmptyTitle {{ color: {t.text}; font-size: {t.fs_subtitle}px; font-weight: 600; }}
@@ -278,7 +301,7 @@ QLabel#StatusPill {{
 }}
 QLabel#StatusPill[kind="running"] {{ color: {t.info}; background: {t.info_soft};
                                     border-color: #C9D8FF; }}
-QLabel#StatusPill[kind="ok"] {{ color: {t.primary}; background: {t.primary_soft};
+QLabel#StatusPill[kind="ok"] {{ color: {t.primary_press}; background: {t.primary_soft};
                                 border-color: {t.primary_soft_border}; }}
 QLabel#StatusPill[kind="error"] {{ color: {t.danger}; background: {t.danger_soft};
                                    border-color: #F8CDCE; }}
@@ -309,11 +332,42 @@ QFrame#IconChip {{
 def apply_theme(app: QApplication, t: Tokens = TOKENS) -> None:
     app.setFont(make_font(t.fs_body))
     pal = QPalette()
-    pal.setColor(QPalette.ColorRole.Window, QColor(t.bg))
-    pal.setColor(QPalette.ColorRole.Base, QColor(t.surface))
-    pal.setColor(QPalette.ColorRole.Text, QColor(t.text))
-    pal.setColor(QPalette.ColorRole.WindowText, QColor(t.text))
-    pal.setColor(QPalette.ColorRole.Highlight, QColor(t.primary))
-    pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
+    roles = {
+        QPalette.ColorRole.Window: t.bg,
+        QPalette.ColorRole.WindowText: t.text,
+        QPalette.ColorRole.Base: t.surface,
+        QPalette.ColorRole.AlternateBase: "#F7F8FA",
+        QPalette.ColorRole.ToolTipBase: t.surface,
+        QPalette.ColorRole.ToolTipText: t.text,
+        QPalette.ColorRole.Text: t.text,
+        QPalette.ColorRole.Button: t.surface,
+        QPalette.ColorRole.ButtonText: t.text,
+        QPalette.ColorRole.BrightText: "#FFFFFF",
+        QPalette.ColorRole.Highlight: t.primary,
+        QPalette.ColorRole.HighlightedText: "#FFFFFF",
+        QPalette.ColorRole.Link: t.primary,
+        QPalette.ColorRole.PlaceholderText: t.text_tertiary,
+        QPalette.ColorRole.Light: "#FFFFFF",
+        QPalette.ColorRole.Midlight: "#F1F3F6",
+        QPalette.ColorRole.Mid: t.border,
+        QPalette.ColorRole.Dark: "#B7BEC8",
+        QPalette.ColorRole.Shadow: "#000000",
+    }
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        for role, color in roles.items():
+            pal.setColor(group, role, QColor(color))
+    disabled = {
+        QPalette.ColorRole.WindowText: "#9AA3AF",
+        QPalette.ColorRole.Text: "#9AA3AF",
+        QPalette.ColorRole.ButtonText: "#9AA3AF",
+        QPalette.ColorRole.Base: "#F7F8FA",
+        QPalette.ColorRole.Button: "#F7F8FA",
+        QPalette.ColorRole.Highlight: "#DCEBE4",
+        QPalette.ColorRole.HighlightedText: "#6B7A8C",
+        QPalette.ColorRole.Light: "#F7F8FA",
+        QPalette.ColorRole.Mid: "#EDEFF2",
+    }
+    for role, color in disabled.items():
+        pal.setColor(QPalette.ColorGroup.Disabled, role, QColor(color))
     app.setPalette(pal)
     app.setStyleSheet(qss(t))

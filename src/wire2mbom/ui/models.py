@@ -8,6 +8,12 @@ from PySide6.QtGui import QColor
 from .theme import TOKENS
 
 
+HEADER_ALIASES = {
+    "下料长度_绞合后": "下料长度（综合后）",
+    "图纸号": "回路号",       # MBOM 的“图纸号”列 = 回路号；三处统一叫法
+}
+
+
 class DictTableModel(QAbstractTableModel):
     def __init__(self, rows: list[dict] | None = None, columns: list[str] | None = None,
                  color_level: bool = False):
@@ -59,8 +65,13 @@ class DictTableModel(QAbstractTableModel):
         return None
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
         if orientation == Qt.Orientation.Horizontal:
-            return self.columns[section] if section < len(self.columns) else ""
-        return str(section + 1)
+            if role == Qt.ItemDataRole.DisplayRole:
+                name = self.columns[section] if section < len(self.columns) else ""
+                return HEADER_ALIASES.get(name, name)
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            return None
+        if role == Qt.ItemDataRole.DisplayRole:
+            return str(section + 1)
+        return None

@@ -60,20 +60,8 @@ def main() -> int:
 
     _splash_text("正在初始化工作台…")
     win = MainWindow()
-    win.setWindowOpacity(0.0)
+    win.setWindowOpacity(1.0)
     win.show()
-
-    # 窗口整体淡入（首次进入的主角出场；动效开关关闭时直接显示）
-    from . import animations
-    if animations.animations_enabled():
-        anim = QPropertyAnimation(win, b"windowOpacity", win)
-        anim.setDuration(TOKENS.t_enter)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.start()
-        win._window_fade = anim
-    else:
-        win.setWindowOpacity(1.0)
 
     # 主窗口出来后再关闪屏，避免“黑屏一下”
     QTimer.singleShot(180, _splash_close)

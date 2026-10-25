@@ -14,6 +14,7 @@ a = Analysis(
     binaries=[],
     datas=[(str(PROJ / "config"), "config"),
            (str(PROJ / "CHANGELOG.md"), "."),
+           (str(PROJ / "CHANGELOG_USER.md"), "."),
            (str(PROJ / "packaging" / "installer" / "assets" / "app.ico"), "assets")],
     hiddenimports=[
         "wire2mbom.ui.app", "wire2mbom.ui.main_window", "wire2mbom.ui.settings_dialog",
@@ -39,7 +40,9 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
-    version=None,
+    icon=str(PROJ / "packaging" / "installer" / "assets" / "app.ico"),
+    manifest=str(PROJ / "packaging" / "windows.manifest"),
+    version=str(PROJ / "packaging" / "version_info.txt"),
 )
 coll = COLLECT(
     exe,

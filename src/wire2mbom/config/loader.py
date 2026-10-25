@@ -260,6 +260,17 @@ def changelog_path() -> Path:
     return cands[0]
 
 
+def read_user_changelog() -> str:
+    """面向用户的版本日志：优先用户目录，其次内置。"""
+    for p in (config_dir() / "CHANGELOG_USER.md", changelog_path().parent / "CHANGELOG_USER.md"):
+        try:
+            if p.exists():
+                return p.read_text(encoding="utf-8")
+        except Exception:
+            continue
+    return read_changelog_text()
+
+
 def read_changelog_text() -> str:
     try:
         return changelog_path().read_text(encoding="utf-8")

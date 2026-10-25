@@ -16,7 +16,7 @@ class ChangelogDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("版本日志")
-        self.resize(820, 640)
+        self.resize(760, 520)
         self._build()
 
     def _build(self) -> None:
@@ -34,13 +34,17 @@ class ChangelogDialog(QDialog):
         head.addStretch(1)
         lay.addLayout(head)
 
-        hint = QLabel("更新内容来自 CHANGELOG.md；在线升级会用 Gitee Release 的说明同步更新。", self)
+        hint = QLabel("这个版本里你能感知到的改进。", self)
         hint.setObjectName("DialogHint")
         lay.addWidget(hint)
 
         self.browser = QTextBrowser(self)
+        self.browser.setStyleSheet(
+            "QTextBrowser{background:#FFFFFF;border:1px solid #E6E9EE;border-radius:10px;"
+            "padding:10px 14px;}"
+            "QTextBrowser:focus{border-color:#E6E9EE;}")
         self.browser.setOpenExternalLinks(True)
-        text = loader.read_changelog_text()
+        text = loader.read_user_changelog()
         # 去掉与对话框标题重复的一级标题
         lines = text.splitlines()
         if lines and lines[0].lstrip().startswith("# "):

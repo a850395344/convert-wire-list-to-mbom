@@ -66,8 +66,8 @@ def test_counts(parsed):
     assert stats["焊点行数"] == 379
     assert stats["过桥行数"] == 11
     assert stats["组数"]["压接线"] == 72
-    assert stats["组数"]["双绞压接线"] == 54
-    assert stats["总组数"] == 143
+    assert stats["组数"]["双绞压接线"] == 108
+    assert stats["总组数"] == 197
 
 
 def test_weld_config_groups(parsed):
@@ -106,8 +106,8 @@ def test_bridge_groups(parsed):
     bridges = [r for r in rows if "&" in str(r["焊点代号"])]
     assert len(bridges) == 11
     groups = {group_key(r, rules_) for r in bridges}
-    # 双绞压接线按「材料名称 × 配置」归组：同材料的过桥线在同一组
-    assert len(groups) == 6
+    # 过桥线单独成组；双绞压接过桥再按材料/护套区分
+    assert len(groups) == 11
 
 
 def test_note_weld(parsed):
@@ -178,7 +178,7 @@ def test_export(result, tmp_path):
         else:
             n_data += 1
     assert n_data == 848
-    assert n_sep == 144
+    assert n_sep == 198
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65
 
