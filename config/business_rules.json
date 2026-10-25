@@ -293,7 +293,6 @@
   },
   "kanban": {
     "levels": {
-      "4": "分装完成品",
       "3": "复杂焊接完成品",
       "2": "手动压接完成品",
       "1": "下料完成品"
@@ -311,7 +310,8 @@
     "seq_start": 1,
     "address_data_present": false,
     "address_db_table": "kanban_address",
-    "comment": "地址系统数据到位后：address_data_present=true，并把 (key, level) -> 编码 导入 SQLite 表 kanban_address；否则生成占位码并给校验提示"
+    "comment": "地址系统数据到位后：address_data_present=true，并把 (key, level) -> 编码 导入 SQLite 表 kanban_address；否则生成占位码并给校验提示",
+    "level4_note": "看板4 是“这个配置的”配置级，不属于导线 MBOM；导线只看板 1~3，不做 4"
   },
   "complex_weld": {
     "contains_categories": [

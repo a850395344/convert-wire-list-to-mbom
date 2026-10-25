@@ -42,7 +42,7 @@ def _max_gauge(rows: list[dict]) -> float:
 
 
 class KanbanCoder:
-    """给输出行填看板号 1~4。"""
+    """给输出行填看板号 1~3（看板4 是配置级，不做）。"""
 
     def __init__(self, rules: dict, meta: dict, lookup=None):
         self.rules = rules
@@ -54,8 +54,8 @@ class KanbanCoder:
         self.start = int(self.kanban.get("seq_start", 1))
         self.pattern = str(self.kanban.get("code_pattern", "W{level}{project}{area}{seq:05d}"))
         self.complex_rule = rules.get("complex_weld", {})
-        self.levels: dict[str, dict[str, str]] = {k: {} for k in ("1", "2", "3", "4")}
-        self._seq = {k: self.start for k in ("1", "2", "3", "4")}
+        self.levels: dict[str, dict[str, str]] = {k: {} for k in ("1", "2", "3")}
+        self._seq = {k: self.start for k in ("1", "2", "3")}
         self.placeholder_used = False
 
     # ---- 编码
