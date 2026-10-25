@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Qt, QThread, Signal
@@ -999,7 +1001,17 @@ class MainWindow(QMainWindow):
             return
         self._do_update(cfg, info)
 
+    @staticmethod
+    def _is_onefile() -> bool:
+        """PyInstaller onefile：exe 同级没有 _internal 目录。"""
+        if not getattr(sys, "frozen", False):
+            return False
+        return not (Path(sys.executable).parent / "_internal").is_dir()
+
     def _do_update(self, cfg: dict, info: dict) -> None:
+        if self._is_onefile():
+            self._do_update_onefile(cfg, info)
+            return
         from ..updater.gitee import download
         try:
             zip_path = loader.data_dir() / "update" / (info.get("asset_name") or "update.zip")
@@ -1021,6 +1033,49 @@ class MainWindow(QMainWindow):
             Toast.show_toast(self, "启动 Updater 失败：%s" % e, "error")
             return
         log.info("已启动 Updater，主程序退出")
+        QApplication.instance().quit()
+
+    def _do_update_onefile(self, cfg: dict, info: dict) -> None:
+        """单文件版：下载新 exe → 复制自身为临时更新器 → 退出 → 替换并重启。"""
+        from ..updater.gitee import download
+
+        url = info.get("exe_url") or ""
+        version = info.get("version") or "new"
+        if not url:
+            Toast.show_toast(self, "这个版本没有单文件更新包，请到 Gitee 手动下载", "error")
+            return
+        name = info.get("exe_name") or ("wire2mbom-%s.exe" % version)
+        path = loader.data_dir() / "update" / name
+        self._set_pill("running", "下载更新")
+        self.lbl_status_text.setText("正在下载 v%s…" % version)
+        try:
+            download(url, path, cfg)
+        except Exception as e:
+            Toast.show_toast(self, "下载更新包失败：%s" % e, "error")
+            self._set_pill("error", "更新失败")
+            return
+        # 基本校验：PE 文件头 + 合理体积
+        try:
+            with open(path, "rb") as f:
+                magic = f.read(2)
+            size = path.stat().st_size
+        except OSError as e:
+            Toast.show_toast(self, "更新包校验失败：%s" % e, "error")
+            return
+        if magic != b"MZ" or size < 30 * 1024 * 1024:
+            Toast.show_toast(self, "更新包不完整或格式不对，已取消更新", "error")
+            return
+        helper = Path(tempfile.gettempdir()) / "wire2mbom_update_helper.exe"
+        try:
+            shutil.copy2(sys.executable, helper)
+            subprocess.Popen([str(helper), "--apply-update",
+                              "--target", sys.executable, "--new", str(path),
+                              "--pid", str(os.getpid())],
+                             close_fds=True)
+        except Exception as e:
+            Toast.show_toast(self, "启动更新器失败：%s" % e, "error")
+            return
+        log.info("单文件版更新：已启动更新器，主程序退出")
         QApplication.instance().quit()
 
     def _maybe_check_update(self) -> None:

@@ -2,6 +2,26 @@
 
 > 本文件由发布流程维护；主界面「版本日志」直接读取它，在线升级会同时带上 Release 说明。
 
+## v1.2.2 — 2026-10-25
+
+### 单文件版（不安装）
+
+- 新增 PyInstaller **onefile** 打包：`wire2mbom-<ver>.exe`（约 50MB），双击即用、无需安装/管理员权限。
+- 启动闪屏（深色玻璃卡 + 绿色光晕 + 线束走线纹理），覆盖 onefile 解压等待；主窗口出现后自动关闭。
+- 保留无闪屏兜底版 `wire2mbom-<ver>-nosplash.exe`（个别杀软/远程桌面环境用）。
+- 实测：单文件从启动到读表完成约 1.8s（本机），GUI 到窗口约 1.7s。
+
+### 单文件在线更新
+
+- 新增 `updater/apply.py` + `--apply-update`：下载新 exe → 复制自身为临时更新器 → 退出 → 替换（旧版保留 `.bak`）→ 重启。
+- Release 资产命名：`wire2mbom-<ver>.exe`（`asset_exe_pattern`，已写入 `config/updater.json`）。
+- 目录版继续走 `Updater.exe` 解压覆盖。
+
+### 文档
+
+- 新增 **AI_HANDOVER.md**：AI 接手/发版/业务口径/已知坑；每次更新必须同步。
+- README、UI 设计说明补充单文件版与闪屏设计。
+
 ## v1.2.1 — 2026-10-25
 
 ### 修复

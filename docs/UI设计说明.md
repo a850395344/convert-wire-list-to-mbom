@@ -76,6 +76,16 @@
 - 自动更新包：`packaging/release/wire2mbom-1.2.1.zip`（Gitee Release 资产，资产名需与 `config/updater.json` 的 `asset_pattern` 一致）；
 - 安装后配置存 `%LOCALAPPDATA%\wire2mbom\config`，令牌不进安装包（公开仓库不需要 token）。
 
+## 5.1 启动闪屏（单文件版）
+
+单文件版解压运行环境需要 1–3 秒，这期间显示一张**启动闪屏**（`docs/screens/14-splash.png`，也是安装器实际加载的素材）：
+
+- 深色玻璃卡（#0A101B → #121E2C 渐变）+ 左上绿色光晕，与主界面的白底形成“开机仪式感”；
+- 品牌标记 W、双行标题「线表转 / MBOM」、副标题与 `WIRE LIST → MANUFACTURING BOM`；
+- 右侧线束走线纹理（线 + 节点）呼应产品语义，不是通用装饰；
+- 一条细进度条 + “正在启动 · 加载运行环境”，底部版本与公司信息；
+- 主窗口出现后闪屏关闭，窗口淡入；整幅深色，不依赖透明色，任何环境都不会露粉边。
+
 ## 6. 验收步骤（在你机器上）
 
 1. `pip install -r requirements.txt`（或直接用安装包）；

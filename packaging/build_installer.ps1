@@ -19,6 +19,12 @@ if ($LASTEXITCODE -ne 0) { throw "主程序打包失败" }
 Remove-Item -Force -ErrorAction SilentlyContinue dist\wire2mbom\config\updater.local.json
 Remove-Item -Force -ErrorAction SilentlyContinue dist\wire2mbom\_internal\config\updater.local.json
 
+Write-Host "== 2b/5 打包单文件版（onefile + 闪屏） =="
+python -m PyInstaller packaging\wire2mbom_onefile.spec --noconfirm --clean
+if ($LASTEXITCODE -ne 0) { throw "单文件打包失败" }
+Copy-Item -Force dist\wire2mbom.exe "packaging\release\wire2mbom-$ver.exe"
+Write-Host "   packaging\release\wire2mbom-$ver.exe"
+
 Write-Host "== 3/5 打包 Updater =="
 python -m PyInstaller packaging\updater.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) { throw "Updater 打包失败" }
@@ -63,5 +69,6 @@ Write-Host "  便携版目录  dist\wire2mbom\wire2mbom.exe（含 Updater.exe）
 Write-Host "  自动更新包  $zip"
 Write-Host "  安装包A     packaging\release\wire2mbom-setup-$ver.exe（管理员权限，装到 Program Files）"
 Write-Host "  安装包B     packaging\release\wire2mbom-setup-$ver-user.exe（当前用户，不弹 UAC）"
+Write-Host "  单文件版    packaging\release\wire2mbom-$ver.exe（含启动闪屏，在线更新用它）"
 Write-Host ""
 Write-Host "发布：Gitee Release tag v$ver，上传 $zip；安装包可放同一 Release 或公司共享盘。"

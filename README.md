@@ -45,6 +45,12 @@ wire2mbom/
 └─ packaging/                  # PyInstaller / Nuitka 打包脚本与 spec
 ```
 
+## 1.1 两种用法
+
+- **单文件绿色版（推荐给一线）**：Gitee Release 下载 `wire2mbom-<ver>.exe`，双击即用，不安装、不要管理员；启动有闪屏，首次约 2 秒。
+- **目录版 / 安装包**：zip 解压或 setup 安装；适合需要固定目录/给多台机器统一部署的场景。
+- AI 接手/发版/业务口径见根目录 **`AI_HANDOVER.md`**（每次更新必须同步）。
+
 ## 2. 环境与安装
 
 - Windows 10/11，Python **3.12+**（PySide6、openpyxl、xlrd、pandas）
@@ -91,7 +97,7 @@ python -m pytest tests -q    # pytest 用例（需要 pip install pytest）
 - 界面真实运行（离屏 Qt）：849 行 / 0 错误 / 17 警告，四页签有数据，Toast/版本日志/设置正常；
 - 截图证据：`docs/screens/`（含改造前 `00-before-ui.png`）；
 - 打包 exe：`dist/wire2mbom/wire2mbom.exe` 启动正常（写日志/建 SQLite/读配置）；
-- 安装包：`wire2mbom-setup-1.2.1.exe`（管理员权限，装 Program Files）与 `wire2mbom-setup-1.2.1-user.exe`（仅当前用户，不弹 UAC）均已编译。
+- 安装包：`wire2mbom-setup-1.2.2.exe`（管理员权限，装 Program Files）与 `wire2mbom-setup-1.2.2-user.exe`（仅当前用户，不弹 UAC）均已编译。
 
 样例回归口径（已与人工确认的 V1.1 逐格一致，仅看板号列由 `-` 变为占位码）：
 816 行线 → 849 输出行（33 行配置组复制）、140 分隔行、139 组、焊点行 380、过桥组 11、

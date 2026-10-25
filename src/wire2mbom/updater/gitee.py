@@ -84,6 +84,17 @@ def check_latest(cfg: dict) -> dict | None:
             if name.endswith(".zip"):
                 asset_url, asset_name = str(a.get("browser_download_url") or a.get("url")), name
                 break
+    # 单文件版资产（可选）：asset_exe_pattern 形如 wire2mbom-{version}.exe
+    assets = list(data.get("assets") or [])
+    exe_pattern = str(cfg.get("asset_exe_pattern") or "")
+    exe_url, exe_name = "", ""
+    if exe_pattern:
+        want_exe = exe_pattern.format(version=version)
+        for a in assets:
+            if str(a.get("name") or "") == want_exe:
+                exe_name = want_exe
+                exe_url = str(a.get("browser_download_url") or a.get("url") or "")
+                break
     return {
         "version": version,
         "tag": tag,
@@ -91,6 +102,9 @@ def check_latest(cfg: dict) -> dict | None:
         "html_url": data.get("html_url") or "",
         "asset_url": asset_url,
         "asset_name": asset_name,
+        "assets": assets,
+        "exe_url": exe_url,
+        "exe_name": exe_name,
     }
 
 

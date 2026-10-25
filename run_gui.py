@@ -56,6 +56,12 @@ def _selftest(argv: list[str]) -> int:
     return 0 if payload["ok"] else 1
 
 
+if __name__ == "__main__" and "--apply-update" in sys.argv:
+    from wire2mbom.updater.apply import cli_apply
+
+    sys.exit(cli_apply(sys.argv))
+
+
 if __name__ == "__main__" and "--selftest" in sys.argv:
     i = sys.argv.index("--selftest")
     sys.exit(_selftest(sys.argv[i + 1:]))
