@@ -5,8 +5,8 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(SPECPATH).resolve().parent          # packaging/
-PROJ = ROOT.parent                               # 项目根
+HERE = Path(SPECPATH).resolve()                  # packaging/
+PROJ = HERE.parent                               # 项目根（wire2mbom/）
 
 a = Analysis(
     [str(PROJ / "run_gui.py")],
@@ -21,7 +21,8 @@ a = Analysis(
     ],
     hookspath=[],
     runtime_hooks=[],
-    excludes=["matplotlib", "scipy", "tkinter"],
+    excludes=["matplotlib", "scipy", "tkinter", "pandas", "numpy", "PIL", "lxml",
+              "tzdata", "dateutil", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

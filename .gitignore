@@ -21,3 +21,6 @@ logs/
 out/
 temp/
 userdata/
+
+# 构建产物
+packaging/release/

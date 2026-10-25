@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -40,11 +41,42 @@ def bundled_config_dir() -> Path:
     return app_dir() / "config"
 
 
+def _seed_config(local_dir: Path) -> None:
+    """把内置默认配置复制到可写配置目录（只补齐缺失文件，不覆盖用户修改）。"""
+    src = bundled_config_dir()
+    if not src.exists():
+        return
+    try:
+        local_dir.mkdir(parents=True, exist_ok=True)
+        for p in src.rglob("*"):
+            if p.is_dir():
+                continue
+            rel = p.relative_to(src)
+            if rel.name in ("updater.local.json", "local_settings.json"):
+                continue
+            dst = local_dir / rel
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, dst)
+    except Exception:
+        pass
+
+
 def config_dir() -> Path:
-    """可写配置目录：环境变量 > exe 同级 config > 项目 config。"""
+    """可写配置目录。
+
+    源码运行：项目 config/
+    打包运行：%LOCALAPPDATA%/wire2mbom/config（安装到 Program Files 后仍可写；
+             首次运行从内置 config 补齐默认文件）
+    """
     env = os.environ.get("WIRE2MBOM_CONFIG")
     if env:
         return Path(env)
+    if is_frozen():
+        p = data_dir() / "config"
+        if not p.exists():
+            _seed_config(p)
+        return p
     cand = app_dir() / "config"
     if cand.exists():
         return cand
@@ -52,7 +84,10 @@ def config_dir() -> Path:
 
 
 def data_dir() -> Path:
-    """用户数据目录（SQLite、日志、默认导出目录）。"""
+    """用户数据目录（SQLite、日志、默认导出目录）。
+
+    优先 %LOCALAPPDATA%/wire2mbom；不可写时退到程序目录 userdata，再退到系统临时目录。
+    """
     env = os.environ.get("WIRE2MBOM_DATA")
     if env:
         p = Path(env)
@@ -61,8 +96,16 @@ def data_dir() -> Path:
         p = Path(base) / "wire2mbom"
     else:
         p = app_dir() / "userdata"
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+
+    err = None
+    for cand in (p, app_dir() / "userdata", Path(tempfile.gettempdir()) / "wire2mbom"):
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            return cand
+        except PermissionError as e:
+            err = e
+            continue
+    raise PermissionError("无法创建数据目录：%s（%s）" % (p, err))
 
 
 def logs_dir() -> Path:
@@ -76,18 +119,10 @@ def db_path() -> Path:
 
 
 def ensure_user_config() -> None:
-    """打包运行时，把内置默认配置复制到 exe 同级 config（首次运行）。"""
+    """打包运行时确保 %LOCALAPPDATA%/wire2mbom/config 存在并补齐默认文件。"""
     if not is_frozen():
         return
-    target = app_dir() / "config"
-    if target.exists():
-        return
-    src = bundled_config_dir()
-    if src.exists():
-        try:
-            shutil.copytree(src, target)
-        except Exception:  # 只读目录等情况：忽略，仍可用内置配置
-            pass
+    config_dir()
 
 
 def load_json(rel: str, default: Any = None) -> Any:

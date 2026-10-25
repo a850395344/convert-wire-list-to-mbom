@@ -15,6 +15,7 @@ class DictTableModel(QAbstractTableModel):
         self.rows = rows or []
         self.columns = columns or []
         self.color_level = color_level
+        self.left_columns: set[str] = set()
 
     def set_data(self, rows: list[dict], columns: list[str]) -> None:
         self.beginResetModel()
@@ -36,6 +37,8 @@ class DictTableModel(QAbstractTableModel):
             v = row.get(col, "")
             return "" if v is None else str(v)
         if role == Qt.ItemDataRole.TextAlignmentRole:
+            if col in self.left_columns:
+                return int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             return int(Qt.AlignmentFlag.AlignCenter)
         if role == Qt.ItemDataRole.BackgroundRole:
             if self.color_level:

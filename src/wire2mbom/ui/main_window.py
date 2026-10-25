@@ -129,6 +129,8 @@ class MainWindow(QMainWindow):
 
         pill = QLabel("v%s" % __version__, bar)
         pill.setObjectName("VersionPill")
+        pill.setFixedHeight(20)
+        pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(pill)
 
         lay.addSpacing(12)
@@ -228,9 +230,9 @@ class MainWindow(QMainWindow):
 
         lay.addStretch(1)
         lay.addWidget(hline(side))
-        hint = QLabel("数据目录：%s" % loader.data_dir(), side)
+        hint = ElidedLabel("数据目录：%s" % loader.data_dir(), side)
         hint.setObjectName("SideMuted")
-        hint.setWordWrap(True)
+        hint.set_full_text("数据目录：%s" % loader.data_dir())
         lay.addWidget(hint)
         tip = QLabel("拖拽线表文件到窗口也可以导入", side)
         tip.setObjectName("SideMuted")
@@ -263,7 +265,7 @@ class MainWindow(QMainWindow):
         self.preview_stack = QStackedWidget(wrap)
         self.preview_stack.addWidget(EmptyState(
             "还没有转换结果",
-            "先在左侧选择线表文件，点「开始转换」，MBOM 行会出现在这里。", "⇤"))
+            "先在左侧选择线表文件，点「开始转换」，MBOM 行会出现在这里。", "○"))
         self.tbl_preview = self._make_table()
         self.preview_stack.addWidget(self.tbl_preview)
         self.tabs.addTab(self.preview_stack, "MBOM 预览")
@@ -279,7 +281,7 @@ class MainWindow(QMainWindow):
         self.summary_stack = QStackedWidget(wrap)
         self.summary_stack.addWidget(EmptyState(
             "物料汇总为空",
-            "转换后按配置的聚合键合并相同物料，数量为根数，并保留来源行号。", "∑"))
+            "转换后按配置的聚合键合并相同物料，数量为根数，并保留来源行号。", "="))
         self.tbl_summary = self._make_table()
         self.summary_stack.addWidget(self.tbl_summary)
         self.tabs.addTab(self.summary_stack, "物料汇总")
@@ -287,7 +289,7 @@ class MainWindow(QMainWindow):
         self.trace_stack = QStackedWidget(wrap)
         self.trace_stack.addWidget(EmptyState(
             "来源追溯为空",
-            "转换后每个输出行都能对应回源表行号，便于核对复制行与分组。", "↩"))
+            "转换后每个输出行都能对应回源表行号，便于核对复制行与分组。", "→"))
         self.tbl_trace = self._make_table()
         self.trace_stack.addWidget(self.tbl_trace)
         self.tabs.addTab(self.trace_stack, "来源追溯")
@@ -301,6 +303,17 @@ class MainWindow(QMainWindow):
 
         lay.addWidget(self.tabs, 1)
         return wrap
+
+    def _autosize(self, table: QTableView, columns: list[str], rows: list[dict]) -> None:
+        """按表头与内容自适应列宽（长文本截断交给单元格省略，不硬塞小字）。"""
+        fm = table.fontMetrics()
+        for i, col in enumerate(columns):
+            head_w = fm.horizontalAdvance(str(col)) + 28
+            max_txt = 0
+            for r in rows[:300]:
+                max_txt = max(max_txt, fm.horizontalAdvance(str(r.get(col, ""))))
+            w = max(72, head_w, max_txt + 22)
+            table.setColumnWidth(i, min(int(w), 260))
 
     def _make_table(self) -> QTableView:
         t = QTableView(self)
@@ -333,8 +346,13 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         sb.addWidget(spacer, 1)
 
-        self.lbl_counts = QLabel("行 0 ｜ 错误 0 ｜ 警告 0", self)
-        sb.addPermanentWidget(self.lbl_counts)
+        counts_wrap = QWidget(self)
+        counts_lay = QHBoxLayout(counts_wrap)
+        counts_lay.setContentsMargins(0, 0, 8, 0)
+        self.lbl_counts = QLabel("行 0 ｜ 错误 0 ｜ 警告 0", counts_wrap)
+        self.lbl_counts.setObjectName("StatusCounts")
+        counts_lay.addWidget(self.lbl_counts)
+        sb.addPermanentWidget(counts_wrap)
 
     def _install_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+O"), self, activated=lambda: self.open_file())
@@ -514,33 +532,43 @@ class MainWindow(QMainWindow):
         log.error("导出失败：%s", msg)
 
     # ============================================================ 表格填充
+    PREVIEW_ORDER = ["材料名称", "图纸号", "规格", "颜色", "下料长度_绞合后",
+                     "端子1", "端子2", "护套1", "孔位1", "护套2", "孔位2",
+                     "焊点代号", "焊点方向", "看板号4", "看板号3", "看板号2", "看板号1",
+                     "客户号", "备注"]
+
     def _fill_tables(self, result) -> None:
-        columns = list(self.rules["mbom_output"]["columns"]) + list(result.variants)
+        all_cols = list(self.rules["mbom_output"]["columns"])
+        preview_cols = [c for c in self.PREVIEW_ORDER if c in all_cols]
+        preview_cols += [c for c in all_cols if c not in preview_cols]
+        columns = preview_cols + list(result.variants)
         self._preview_model = DictTableModel(result.rows, columns)
         self.tbl_preview.setModel(self._preview_model)
-        for i in range(min(len(columns), 12)):
-            self.tbl_preview.setColumnWidth(i, 108)
+        self._autosize(self.tbl_preview, columns, result.rows)
         self.preview_stack.setCurrentIndex(1)
 
         rows = [{"级别": i.level, "源表行号": i.src_row, "字段": i.field or "",
                  "说明": i.message, "代码": i.code} for i in result.issues]
         self._issues_model = DictTableModel(rows, ["级别", "源表行号", "字段", "说明", "代码"],
                                             color_level=True)
+        self._issues_model.left_columns = {"说明"}
         self.tbl_issues.setModel(self._issues_model)
-        for col, w in ((0, 64), (1, 76), (2, 96), (4, 150)):
-            self.tbl_issues.setColumnWidth(col, w)
+        self._autosize(self.tbl_issues, ["级别", "源表行号", "字段", "说明", "代码"], rows)
         self.tbl_issues.setColumnWidth(3, 720)
         self.issues_stack.setCurrentIndex(1)
 
         agg_cols = list(self.rules["aggregation"]["keys"]) + ["数量", "单位", "回路号", "源表行号"]
         self._agg_model = DictTableModel(result.aggregation, agg_cols)
         self.tbl_summary.setModel(self._agg_model)
+        self._autosize(self.tbl_summary, agg_cols, result.aggregation)
         self.summary_stack.setCurrentIndex(1)
 
         self._trace_model = DictTableModel(
             result.trace, ["输出行号", "源表行号", "回路号", "材料名称", "焊点代号",
                            "配置组", "看板号2", "看板号1"])
         self.tbl_trace.setModel(self._trace_model)
+        self._autosize(self.tbl_trace, ["输出行号", "源表行号", "回路号", "材料名称", "焊点代号",
+                                        "配置组", "看板号2", "看板号1"], result.trace)
         self.trace_stack.setCurrentIndex(1)
 
         self.tile_rows.set_value(len(result.rows))

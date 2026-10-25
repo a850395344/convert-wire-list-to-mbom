@@ -82,6 +82,17 @@ python run_tests.py          # 不依赖 pytest 的冒烟测试（推荐先跑�
 python -m pytest tests -q    # pytest 用例（需要 pip install pytest）
 ```
 
+实测结果（本机已跑通，依赖已安装）：
+
+环境：Python 3.12.14 / PySide6 6.12.0 / xlrd 2.0.2 / pytest 9.1.1 / PyInstaller 6.22.3。
+
+- `python -m pytest tests -q` → **9 passed**；
+- `python run_tests.py` → **23/23 通过**；
+- 界面真实运行（离屏 Qt）：849 行 / 0 错误 / 17 警告，四页签有数据，Toast/版本日志/设置正常；
+- 截图证据：`docs/screens/`（含改造前 `00-before-ui.png`）；
+- 打包 exe：`dist/wire2mbom/wire2mbom.exe` 启动正常（写日志/建 SQLite/读配置）；
+- 安装包：`packaging/release/wire2mbom-setup-1.1.0.exe` 已编译（安装时请求管理员权限）。
+
 样例回归口径（已与人工确认的 V1.1 逐格一致，仅看板号列由 `-` 变为占位码）：
 816 行线 → 849 输出行（33 行配置组复制）、140 分隔行、139 组、焊点行 380、过桥组 11、
 BDS018 2 组/7 行、BDS137 2 组/8 行、BDS265 2 组/15 行、BDS207 1 组/5 行。
@@ -150,7 +161,7 @@ BDS018 2 组/7 行、BDS137 2 组/8 行、BDS265 2 组/15 行、BDS207 1 组/5 �
 - Toast 结果提示：转换完成/导出成功/错误从右下角滑入，不打断操作。
 - 空状态、拖拽导入、状态胶囊（就绪/转换中/完成/有错误/已导出）。
 - 设置里可关闭「界面动效」，关闭后所有状态直接到位、内容不变。
-- 设计说明与验收清单见 `docs/UI设计说明.md`。
+- 设计说明、实际运行截图与验收清单见 `docs/UI设计说明.md` 与 `docs/screens/`。
 
 ## 9. 版本日志
 
@@ -179,7 +190,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_pyinstaller.ps1
 powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
 ```
 
-产物：`packaging\release\wire2mbom-setup-<version>.exe`
+产物：`packaging\release\wire2mbom-setup-<version>.exe`（已编译验证：`wire2mbom-setup-1.1.0.exe`）
 - `PrivilegesRequired=admin`：**安装时向用户弹出 UAC，请求管理员权限**，装到 `Program Files\wire2mbom`；
 - 创建开始菜单/可选桌面快捷方式，自带卸载程序；
 - 发布包自动排除 `config/updater.local.json`（令牌不进安装包）。
@@ -210,7 +221,8 @@ powershell -ExecutionPolicy Bypass -File packaging\build_nuitka.ps1
 
 当前仓库：`https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom`（公开）。
 
-> ⚠️ **安全提示**：私人令牌已写入 `config/updater.local.json`（已 `.gitignore`、打包脚本会删除）。由于令牌曾在聊天里明文出现过，建议到 Gitee「设置 → 私人令牌」**重置一次**，再把新令牌填进该文件。
+> 安全提示：仓库为公开仓库，**不需要令牌**；`config/updater.local.json` 已清空且打包时删除。
+> 之前聊天里出现过的令牌建议到 Gitee 重置一次。
 
 ## 12. 已知待补（与业务确认）
 

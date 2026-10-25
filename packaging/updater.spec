@@ -3,11 +3,11 @@
 # 用法：pyinstaller packaging/updater.spec --noconfirm --clean
 from pathlib import Path
 
-ROOT = Path(SPECPATH).resolve().parent
-PROJ = ROOT.parent
+HERE = Path(SPECPATH).resolve()          # packaging/
+PROJ = HERE.parent                        # wire2mbom/
 
 a = Analysis(
-    [str(ROOT / "run_updater.py")],
+    [str(HERE / "run_updater.py")],
     pathex=[str(PROJ / "src")],
     binaries=[],
     datas=[(str(PROJ / "config"), "config"),

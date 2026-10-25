@@ -41,6 +41,11 @@ class ChangelogDialog(QDialog):
         self.browser = QTextBrowser(self)
         self.browser.setOpenExternalLinks(True)
         text = loader.read_changelog_text()
+        # 去掉与对话框标题重复的一级标题
+        lines = text.splitlines()
+        if lines and lines[0].lstrip().startswith("# "):
+            lines = lines[1:]
+        text = "\n".join(lines).lstrip()
         try:
             self.browser.setMarkdown(text)
         except Exception:

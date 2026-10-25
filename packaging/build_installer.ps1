@@ -17,6 +17,7 @@ python -m PyInstaller packaging\wire2mbom.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) { throw "主程序打包失败" }
 # 令牌绝不进发布物
 Remove-Item -Force -ErrorAction SilentlyContinue dist\wire2mbom\config\updater.local.json
+Remove-Item -Force -ErrorAction SilentlyContinue dist\wire2mbom\_internal\config\updater.local.json
 
 Write-Host "== 3/5 打包 Updater =="
 python -m PyInstaller packaging\updater.spec --noconfirm --clean
@@ -50,7 +51,8 @@ if (-not $iscc) {
 $iss = "packaging\installer\wire2mbom.iss"
 $issText = Get-Content $iss -Raw -Encoding UTF8
 $issText = $issText -replace '#define MyAppVersion "[0-9.]+"', "#define MyAppVersion `"$ver`""
-Set-Content -Path $iss -Value $issText -Encoding UTF8
+# Inno Setup 6.2 需要 UTF-8 BOM 才能正确读中文
+[System.IO.File]::WriteAllText((Resolve-Path $iss), $issText, (New-Object System.Text.UTF8Encoding($true)))
 & $iscc $iss
 if ($LASTEXITCODE -ne 0) { throw "安装包编译失败" }
 

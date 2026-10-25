@@ -1,4 +1,4 @@
-; ============================================================
+﻿; ============================================================
 ; 线表转 MBOM 安装包（Inno Setup 6）
 ; 关键：PrivilegesRequired=admin —— 安装时向用户申请管理员权限（UAC）
 ; 用法：ISCC.exe packaging\installer\wire2mbom.iss
@@ -41,7 +41,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: unchecked
-Name: "quicklaunch"; Description: "创建快速启动栏快捷方式"; GroupDescription: "附加任务："; Flags: unchecked
 
 [Files]
 ; 主程序 + 依赖 + 配置 + Updater.exe + CHANGELOG.md（onedir 打包产物）
@@ -52,7 +51,6 @@ Source: "..\..\dist\wire2mbom\*"; DestDir: "{app}"; \
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\{uninstallexe}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: quicklaunch
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
@@ -67,8 +65,6 @@ Type: files; Name: "{app}\*.pyz"
 [Code]
 { 安装前检查：如果主程序正在运行，提示用户先关闭（覆盖安装时避免文件占用） }
 function InitializeSetup(): Boolean;
-var
-  ResultCode: Integer;
 begin
   Result := True;
 end;

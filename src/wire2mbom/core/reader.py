@@ -97,7 +97,8 @@ def _read_xlsx(p: Path, sheet_index: int) -> list[list[str]]:
 def _read_xlsx_pandas(p: Path, sheet_index: int) -> list[list[str]]:
     """pandas 快速读取 .xlsx（合并单元格再用 openpyxl 补齐）。"""
     try:
-        import pandas as pd
+        import importlib
+        pd = importlib.import_module("pandas")  # 动态导入：不打包时 pandas 引擎不可用，但默认 openpyxl 引擎不受影响
     except ImportError as e:
         raise ReaderError("缺少 pandas（pandas 引擎需要）：pip install pandas") from e
     try:

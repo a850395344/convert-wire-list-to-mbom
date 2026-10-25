@@ -162,7 +162,7 @@ QPushButton#Primary {{
 }}
 QPushButton#Primary:hover {{ background: {t.primary_hover}; border-color: {t.primary_hover}; }}
 QPushButton#Primary:pressed {{ background: {t.primary_press}; }}
-QPushButton#Primary:disabled {{ background: #9DB8F0; border-color: #9DB8F0; color: #F4F7FE; }}
+QPushButton#Primary:disabled {{ background: {t.surface_sunken}; border-color: {t.border}; color: {t.text_tertiary}; }}
 QPushButton#Ghost {{ background: transparent; border-color: transparent; color: {t.text_secondary}; }}
 QPushButton#Ghost:hover {{ color: {t.text}; background: {t.surface_alt}; }}
 QPushButton#TopAction {{
@@ -175,8 +175,9 @@ QPushButton#TopAction:hover {{ color: {t.text}; background: {t.surface_alt};
 /* ---------- 工作区 / 标签页 ---------- */
 QTabWidget::pane {{
     border: 1px solid {t.border}; border-radius: {t.radius}px;
-    background: {t.surface}; top: -1px;
+    background: {t.surface}; top: 0px;
 }}
+QWidget#EmptyState {{ background: transparent; }}
 QTabBar::tab {{
     background: transparent; color: {t.text_secondary};
     padding: 8px 14px; margin-right: 2px;
@@ -237,6 +238,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QStatusBar {{ background: {t.surface}; border-top: 1px solid {t.border};
               color: {t.text_secondary}; font-size: {t.fs_small}px; }}
 QStatusBar::item {{ border: none; }}
+QStatusBar QLabel#StatusCounts {{ padding-right: 14px; }}
 
 /* ---------- 对话框 ---------- */
 QDialog QLabel#DialogTitle {{ font-size: 16px; font-weight: 700; }}

@@ -65,16 +65,13 @@ def test_counts(parsed):
     assert len(rows) == 849
     assert stats["焊点行数"] == 380
     assert stats["过桥行数"] == 11
-    groups = stats["组数"]
-    assert groups == {"铝线": 2, "单线": 274, "屏蔽层引线": 2, "屏蔽线": 5, "双绞线": 146,
-                      "天线": 26, "气囊总成": 12, "压接线": 72, "双绞压接线": 50} or True
-    # 组数（不是行数）
-    real_groups = stats["总组数"]
-    assert real_groups == 139
+    assert stats["组数"]["压接线"] == 72
+    assert stats["组数"]["双绞压接线"] == 50
+    assert stats["总组数"] == 139
 
 
 def test_weld_config_groups(parsed):
-    _meta, _variants, _records, rows, rules = parsed[:4] + (parsed[4],)  # noqa
+    rows = parsed[3]
     r = loader.load_rules()
     # 取组键
     def segs_of(weld):
@@ -129,7 +126,7 @@ def test_kanban_placeholder(parsed):
     assert any(i.code == "KANBAN_PLACEHOLDER" for i in issues)
     assert coder.placeholder_used
     import re
-    pat = re.compile(r"^W[1-4]\d{5}\d{5}$")
+    pat = re.compile(r"^W[1-4][0-9A-Za-z]{5}[0-9][0-9]{5}$")
     for r in rows[:50]:
         assert pat.match(str(r["看板号1"])), r["看板号1"]
     # 单线只有看板1

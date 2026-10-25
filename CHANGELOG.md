@@ -23,7 +23,9 @@
 
 ### 安装与发布
 
-- 新增 **Inno Setup 安装包**脚本：安装时请求管理员权限（UAC），装到 `Program Files`，创建开始菜单/桌面快捷方式，自带卸载程序。
+- 新增 **Inno Setup 安装包**：安装时请求管理员权限（UAC），装到 `Program Files`，创建开始菜单/桌面快捷方式，自带卸载程序。
+- 已实际编译验证：`packaging/release/wire2mbom-setup-1.1.0.exe`；主程序 onedir 打包后启动正常。
+- 打包后配置改存 `%LOCALAPPDATA%\wire2mbom\config`（安装到 Program Files 后仍可写）。
 - 打包脚本同时产出：便携目录（onedir）+ 自动更新 zip + 安装包 exe。
 
 ## v1.0.0 — 2026-10-25
