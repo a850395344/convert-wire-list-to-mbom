@@ -173,36 +173,36 @@ def write_template(path: str | os.PathLike) -> str:
 
     ws = wb.active
     ws.title = "压接线点位"
-    weld_headers = ["点位编号", "点位名称", "方向(R/L/R&L)", "看板级别(2/3)", "备注"]
+    weld_headers = ["点位编号", "方向(R/L/R&L)", "看板级别(2/3)", "备注"]
     ws.append(weld_headers)
-    ws.append(["BDS018", "示例：BDS018 压接点", "R&L", "3", "方向/看板级别可留空，留空则按现有规则自动识别"])
-    ws.append(["BDS137", "示例：BDS137 压接点", "", "2", ""])
+    ws.append(["BDS018", "R&L", "3", "方向/看板级别可留空，留空则按现有规则自动识别"])
+    ws.append(["BDS137", "", "2", ""])
     for c in range(1, len(weld_headers) + 1):
         cell = ws.cell(1, c)
         cell.fill = head_fill
         cell.font = head_font
         cell.alignment = Alignment(horizontal="center")
-        ws.column_dimensions[get_column_letter(c)].width = [16, 30, 16, 16, 40][c - 1]
+        ws.column_dimensions[get_column_letter(c)].width = [16, 16, 16, 44][c - 1]
     ws.freeze_panes = "A2"
 
     ws2 = wb.create_sheet("搭铁线点位")
-    ground_headers = ["点位编号", "点位名称", "线径", "备注"]
+    ground_headers = ["点位编号", "线径", "备注"]
     ws2.append(ground_headers)
-    ws2.append(["GB10", "示例：GB10 搭铁点", "", "标号 GB 开头的端点是搭铁点，端子为空属正常"])
+    ws2.append(["GB10", "", "标号 GB 开头的端点是搭铁点，端子为空属正常"])
     for c in range(1, len(ground_headers) + 1):
         cell = ws2.cell(1, c)
         cell.fill = head_fill
         cell.font = head_font
         cell.alignment = Alignment(horizontal="center")
-        ws2.column_dimensions[get_column_letter(c)].width = [16, 30, 12, 50][c - 1]
+        ws2.column_dimensions[get_column_letter(c)].width = [16, 12, 50][c - 1]
     ws2.freeze_panes = "A2"
 
     ws3 = wb.create_sheet("填写说明")
     lines = [
         "点位表填写说明",
         "",
-        "1. 「压接线点位」：填焊点代号（如 BDS018）、可选方向（R/L/R&L）和看板级别（2/3）。",
-        "2. 「搭铁线点位」：填搭铁点编号（如 GB10/GB04）。",
+        "1. 「压接线点位」：填点位编号（如 BDS018）、可选方向（R/L/R&L）和看板级别（2/3）、备注。",
+        "2. 「搭铁线点位」：填点位编号（如 GB10/GB04）、可选线径、备注。",
         "3. 方向留空 → 程序按源表孔位 R/L 自动判断；看板级别留空 → 按现有规则（复杂焊点/线径≥2.5）自动判断。",
         "4. 填了的会优先使用；点位表不修改线表，只用于识别。",
         "5. 示例行可删可改；点位编号必填，其它列可空。",
