@@ -91,7 +91,7 @@ python -m pytest tests -q    # pytest 用例（需要 pip install pytest）
 - 界面真实运行（离屏 Qt）：849 行 / 0 错误 / 17 警告，四页签有数据，Toast/版本日志/设置正常；
 - 截图证据：`docs/screens/`（含改造前 `00-before-ui.png`）；
 - 打包 exe：`dist/wire2mbom/wire2mbom.exe` 启动正常（写日志/建 SQLite/读配置）；
-- 安装包：`packaging/release/wire2mbom-setup-1.1.0.exe` 已编译（安装时请求管理员权限）。
+- 安装包：`packaging/release/wire2mbom-setup-1.2.0.exe` 已编译（安装时请求管理员权限）。
 
 样例回归口径（已与人工确认的 V1.1 逐格一致，仅看板号列由 `-` 变为占位码）：
 816 行线 → 849 输出行（33 行配置组复制）、140 分隔行、139 组、焊点行 380、过桥组 11、
@@ -152,16 +152,19 @@ BDS018 2 组/7 行、BDS137 2 组/8 行、BDS265 2 组/15 行、BDS207 1 组/5 �
   - 表：`runs`（转换历史）、`issues`（问题）、`settings`、`templates`、`kanban_address`、`logs`
 - 日志：`%LOCALAPPDATA%\wire2mbom\logs\app.log`（2MB×5 轮转）；界面「日志」页实时显示
 
-## 8. 界面与动效（v1.1.0）
+## 8. 界面与动效
 
-- 设计北极星「仪表台」：左侧深色控制台放任务与结果，右侧浅色高密度工作台放数据；
-  所有颜色/字号/圆角/动效时长集中在 `src/wire2mbom/ui/theme.py`，页面不写死取值。
-- 步骤指示器：导入线表 → 校验转换 → 预览审核 → 导出 MBOM，完成段画勾、当前段滑动过渡。
-- 三处基本动效：进度条平滑推进 + 结果数字滚动；标签页切换淡入；首次进入依次出场。
-- Toast 结果提示：转换完成/导出成功/错误从右下角滑入，不打断操作。
-- 空状态、拖拽导入、状态胶囊（就绪/转换中/完成/有错误/已导出）。
-- 设置里可关闭「界面动效」，关闭后所有状态直接到位、内容不变。
-- 设计说明、实际运行截图与验收清单见 `docs/UI设计说明.md` 与 `docs/screens/`。
+白色协作工作台风格（三栏：图标栏 / 任务栏 / 内容区 / 右栏）：
+
+- **图标栏**：工作台、打开线表、历史、日志、设置、帮助、检查更新；
+- **任务栏**：当前线表、模板、最近转换（4 条）、快捷入口、版本；
+- **工作区**：页头（标题 + 状态胶囊 + 历史/设置 + 导出/开始转换）→ 导入卡片（拖拽/文件信息 + 步骤条 + 进度）→ 结果卡片（MBOM 预览 / 校验问题 / 物料汇总 / 来源追溯 / 日志）；
+- **右栏**：本次结果指标、看板分组小条、校验提醒（可跳转）、导出按钮（置底）。
+
+设计变量集中在 `src/wire2mbom/ui/theme.py`；语义角色与组件规则见根目录 `DESIGN.md`，
+方向、动效与验收清单见 `docs/UI设计说明.md`，实际运行截图在 `docs/screens/`。
+
+三处基本动效：进度推进 + 数字滚动、页签/步骤切换、首次进入依次淡入；设置里可关闭「界面动效」。
 
 ## 9. 版本日志
 
@@ -190,7 +193,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_pyinstaller.ps1
 powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
 ```
 
-产物：`packaging\release\wire2mbom-setup-<version>.exe`（已编译验证：`wire2mbom-setup-1.1.0.exe`）
+产物：`packaging\release\wire2mbom-setup-<version>.exe`（已编译验证：`wire2mbom-setup-1.2.0.exe`）
 - `PrivilegesRequired=admin`：**安装时向用户弹出 UAC，请求管理员权限**，装到 `Program Files\wire2mbom`；
 - 创建开始菜单/可选桌面快捷方式，自带卸载程序；
 - 发布包自动排除 `config/updater.local.json`（令牌不进安装包）。

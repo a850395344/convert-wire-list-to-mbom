@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
-"""主窗口（升级档 UI）：深色任务控制台 + 浅色高密度工作台。
+"""主窗口：白色协作工作台（参考“浮岛工作室”式三栏版式）。
 
 布局：
-    顶栏：品牌 · 步骤指示器（导入→校验→预览→导出）· 版本日志/检查更新/设置
-    左栏：打开线表 / 模板 / 转换 / 导出 / 本次结果指标（深色）
-    工作区：预览 / 校验问题 / 物料汇总 / 来源追溯 / 日志（浅色）
-    底栏：状态胶囊 · 平滑进度 · 耗时与行数
-动效：主操作进度与数字滚动、标签页淡入、首次进入依次出场、Toast 结果提示。
+    图标栏（栏目）：工作台 / 文件 / 历史 / 日志 / 设置 / 帮助 / 更新
+    任务栏（上下文）：当前线表 · 模板 · 最近转换 · 快捷入口 · 版本
+    工作区（内容）：
+        页头：标题 + 状态胶囊 + 历史/设置 + 导出 / 开始转换
+        导入卡片：拖拽区 / 文件信息 + 步骤条 + 进度
+        结果卡片：MBOM 预览 / 校验问题 / 物料汇总 / 来源追溯 / 日志
+    右栏（本次结果）：指标 · 看板分组 · 校验提醒 · 导出
+动效：首次进入依次淡入；转换进度与数字滚动；页签切换淡入；Toast 结果提示。
 """
 from __future__ import annotations
 
@@ -34,14 +37,14 @@ from .changelog_dialog import show_changelog
 from .models import DictTableModel
 from .settings_dialog import SettingsDialog
 from .theme import TOKENS, make_font
-from .widgets import (AnimatedProgress, EmptyState, ElidedLabel, MetricTile, StepIndicator,
-                      Toast, hline, section_label)
+from .widgets import (AnimatedProgress, Avatar, Card, CardTitle, DropZone, ElidedLabel,
+                      EmptyState, ListRow, RailButton, StatTile, StepTrail, Toast,
+                      icon_label, section_label, svg_icon)
 from .worker import ConvertWorker, ExportWorker
 
 log = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------- 日志进界面
 class QtLogHandler(QObject, logging.Handler):
     sig = Signal(str)
 
@@ -57,13 +60,28 @@ class QtLogHandler(QObject, logging.Handler):
             pass
 
 
-# ---------------------------------------------------------------- 主窗口
+def _short_name(path: str) -> str:
+    stem = Path(path).stem
+    parts = [p for p in stem.split("_") if p]
+    if len(parts) >= 3:
+        return parts[-2]
+    return stem
+
+
+def _clear_layout(layout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        w = item.widget()
+        if w is not None:
+            w.deleteLater()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("%s v%s" % (APP_TITLE, __version__))
         self.resize(1500, 920)
-        self.setMinimumSize(1180, 720)
+        self.setMinimumSize(1240, 760)
         self.setAcceptDrops(True)
 
         self.db = Database()
@@ -74,222 +92,326 @@ class MainWindow(QMainWindow):
         self._worker = None
         self._export_worker = None
         self._anim_targets: list[QWidget] = []
+        self._last_export = ""
 
         self._build_ui()
         self._load_templates()
         self._install_log_handler()
         self._restore_settings()
+        self._reset_result()
         self._update_actions()
+        self._refresh_recent()
+        self.toast_right_offset = TOKENS.right_w + TOKENS.s5
 
         log.info("程序启动：%s v%s", APP_TITLE, __version__)
         log.info("配置文件：%s", loader.config_dir())
         log.info("数据目录：%s", loader.data_dir())
-        QTimer.singleShot(80, self._first_show_animation)
+        QTimer.singleShot(60, self._first_show_animation)
         self._maybe_check_update()
 
-    # ============================================================ 界面
+    # ============================================================ 整体
     def _build_ui(self) -> None:
         central = QWidget(self)
-        root = QVBoxLayout(central)
+        central.setObjectName("Root")
+        root = QHBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        root.addWidget(self._build_topbar())
-
-        body = QWidget(central)
-        body_lay = QHBoxLayout(body)
-        body_lay.setContentsMargins(0, 0, 0, 0)
-        body_lay.setSpacing(0)
-        body_lay.addWidget(self._build_sidebar())
-        body_lay.addWidget(self._build_workspace(), 1)
-        root.addWidget(body, 1)
+        root.addWidget(self._build_rail())
+        root.addWidget(self._build_sidebar())
+        root.addWidget(self._build_main(), 1)
+        root.addWidget(self._build_right_panel())
         self.setCentralWidget(central)
 
         self._build_statusbar()
         self._install_shortcuts()
 
-    # ---------------- 顶栏
-    def _build_topbar(self) -> QWidget:
-        bar = QWidget(self)
-        bar.setObjectName("TopBar")
-        bar.setFixedHeight(60)
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(16, 0, 16, 0)
-        lay.setSpacing(10)
+    # ---------------- 图标栏
+    def _build_rail(self) -> QWidget:
+        rail = QWidget(self)
+        rail.setObjectName("Rail")
+        rail.setFixedWidth(TOKENS.rail_w)
+        lay = QVBoxLayout(rail)
+        lay.setContentsMargins(10, 16, 10, 12)
+        lay.setSpacing(6)
 
-        mark = QLabel("W", bar)
-        mark.setObjectName("BrandMark")
-        mark.setFixedSize(32, 32)
-        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(mark)
+        logo = Avatar("W", rail, 34)
+        logo.setStyleSheet("background:%s;color:#FFFFFF;border-radius:10px;font-weight:700;"
+                           % TOKENS.primary)
+        logo_row = QHBoxLayout()
+        logo_row.addStretch(1)
+        logo_row.addWidget(logo)
+        logo_row.addStretch(1)
+        lay.addLayout(logo_row)
+        lay.addSpacing(14)
 
-        title = QLabel(APP_TITLE, bar)
-        title.setObjectName("BrandTitle")
-        lay.addWidget(title)
+        self.btn_rail_home = RailButton("home", "工作台", rail, checkable=True)
+        self.btn_rail_home.setChecked(True)
+        self.btn_rail_home.clicked.connect(lambda: self.btn_rail_home.setChecked(True))
+        lay.addWidget(self.btn_rail_home)
 
-        pill = QLabel("v%s" % __version__, bar)
-        pill.setObjectName("VersionPill")
-        pill.setFixedHeight(20)
-        pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(pill)
+        btn_file = RailButton("folder", "打开线表（Ctrl+O）", rail)
+        btn_file.clicked.connect(lambda: self.open_file())
+        lay.addWidget(btn_file)
 
-        lay.addSpacing(12)
-        self.steps = StepIndicator(bar)
-        lay.addWidget(self.steps, 1)
-
-        self.btn_log = QPushButton("版本日志", bar)
-        self.btn_log.setObjectName("TopAction")
-        self.btn_log.setToolTip("Ctrl+L")
-        self.btn_log.clicked.connect(lambda: show_changelog(self))
-        lay.addWidget(self.btn_log)
-
-        btn_update = QPushButton("检查更新", bar)
-        btn_update.setObjectName("TopAction")
-        btn_update.clicked.connect(lambda: self.check_update(manual=True))
-        lay.addWidget(btn_update)
-
-        btn_history = QPushButton("历史记录", bar)
-        btn_history.setObjectName("TopAction")
+        btn_history = RailButton("clock", "历史记录", rail)
         btn_history.clicked.connect(self.show_history)
         lay.addWidget(btn_history)
 
-        btn_settings = QPushButton("设置", bar)
-        btn_settings.setObjectName("TopAction")
+        btn_logs = RailButton("list", "转换日志", rail)
+        btn_logs.clicked.connect(lambda: self.tabs.setCurrentIndex(4))
+        lay.addWidget(btn_logs)
+
+        btn_settings = RailButton("settings", "设置", rail)
         btn_settings.clicked.connect(self.open_settings)
         lay.addWidget(btn_settings)
 
-        btn_about = QPushButton("关于", bar)
-        btn_about.setObjectName("TopAction")
-        btn_about.clicked.connect(self.show_about)
-        lay.addWidget(btn_about)
-        return bar
+        lay.addStretch(1)
 
-    # ---------------- 侧栏（深色控制台）
+        btn_help = RailButton("help", "关于", rail)
+        btn_help.clicked.connect(self.show_about)
+        lay.addWidget(btn_help)
+
+        btn_update = RailButton("download", "检查更新（F5）", rail)
+        btn_update.clicked.connect(lambda: self.check_update(manual=True))
+        lay.addWidget(btn_update)
+
+        lay.addSpacing(6)
+        avatar = Avatar("工", rail, 32)
+        avatar.setStyleSheet("background:%s;color:%s;border-radius:16px;font-weight:700;"
+                             % (TOKENS.surface_sunken, TOKENS.text_secondary))
+        avatar.setToolTip("当前用户：工艺工程师")
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(avatar)
+        row.addStretch(1)
+        lay.addLayout(row)
+
+        self._anim_targets.append(rail)
+        return rail
+
+    # ---------------- 任务栏
     def _build_sidebar(self) -> QWidget:
         side = QWidget(self)
         side.setObjectName("Sidebar")
-        side.setFixedWidth(304)
+        side.setFixedWidth(TOKENS.sidebar_w)
         lay = QVBoxLayout(side)
-        lay.setContentsMargins(16, 16, 16, 14)
-        lay.setSpacing(10)
-        self._anim_targets.append(side)
+        lay.setContentsMargins(12, 14, 12, 12)
+        lay.setSpacing(8)
 
-        lay.addWidget(section_label("任务", side))
+        head = QHBoxLayout()
+        title = QLabel("任务", side)
+        title.setObjectName("SideTitle")
+        head.addWidget(title)
+        head.addStretch(1)
+        btn_add = QPushButton(side)
+        btn_add.setObjectName("IconOnly")
+        btn_add.setIcon(svg_icon("upload", TOKENS.text_secondary, 17))
+        btn_add.setFixedSize(28, 28)
+        btn_add.setToolTip("打开线表（Ctrl+O）")
+        btn_add.clicked.connect(lambda: self.open_file())
+        head.addWidget(btn_add)
+        lay.addLayout(head)
 
-        self.btn_open = QPushButton("打开线表…", side)
-        self.btn_open.setObjectName("Primary")
-        self.btn_open.setFixedHeight(40)
-        self.btn_open.setToolTip("Ctrl+O")
-        self.btn_open.clicked.connect(lambda: self.open_file())
-        lay.addWidget(self.btn_open)
-        self._anim_targets.append(self.btn_open)
+        # 当前线表
+        self.file_row = ListRow("sheet", "尚未选择线表", trailing="", parent=side,
+                                color=TOKENS.primary)
+        self.file_row.clicked.connect(lambda: self.open_file())
+        self.file_row.lbl_title.setStyleSheet("font-size:13px;font-weight:600;")
+        lay.addWidget(self.file_row)
+        self.lbl_file_meta = QLabel("支持 .xls / .xlsx / .xlsm", side)
+        self.lbl_file_meta.setObjectName("SideMuted")
+        self.lbl_file_meta.setContentsMargins(10, 0, 8, 2)
+        lay.addWidget(self.lbl_file_meta)
 
-        self.lbl_file = ElidedLabel("尚未选择线表文件", side)
-        self.lbl_file.setObjectName("SideFile")
-        self.lbl_file.setMinimumHeight(34)
-        self.lbl_file.set_full_text("尚未选择线表文件")
-        lay.addWidget(self.lbl_file)
-
-        lay.addSpacing(4)
+        lay.addSpacing(6)
         lay.addWidget(section_label("模板", side))
         self.cmb_template = QComboBox(side)
         self.cmb_template.setMinimumHeight(32)
         lay.addWidget(self.cmb_template)
 
-        lay.addSpacing(8)
-        lay.addWidget(section_label("执行", side))
-        self.btn_convert = QPushButton("开始转换", side)
-        self.btn_convert.setObjectName("Primary")
-        self.btn_convert.setFixedHeight(40)
-        self.btn_convert.setToolTip("Ctrl+Enter")
-        self.btn_convert.clicked.connect(self.do_convert)
-        lay.addWidget(self.btn_convert)
+        lay.addSpacing(6)
+        lay.addWidget(section_label("最近转换", side))
+        self.recent_box = QWidget(side)
+        self.recent_lay = QVBoxLayout(self.recent_box)
+        self.recent_lay.setContentsMargins(0, 0, 0, 0)
+        self.recent_lay.setSpacing(2)
+        lay.addWidget(self.recent_box)
 
-        self.btn_export = QPushButton("导出 MBOM…", side)
-        self.btn_export.setObjectName("NavGhost")
-        self.btn_export.setFixedHeight(36)
-        self.btn_export.setToolTip("Ctrl+E")
-        self.btn_export.clicked.connect(self.do_export)
-        lay.addWidget(self.btn_export)
-        self._anim_targets += [self.cmb_template, self.btn_convert, self.btn_export]
-
-        lay.addSpacing(10)
-        lay.addWidget(section_label("本次结果", side))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
-        self.tile_rows = MetricTile("输出行", "--", side)
-        self.tile_errors = MetricTile("错误", "--", side)
-        self.tile_warns = MetricTile("警告", "--", side)
-        self.tile_groups = MetricTile("组数", "--", side)
-        for i, tile in enumerate((self.tile_rows, self.tile_errors,
-                                  self.tile_warns, self.tile_groups)):
-            grid.addWidget(tile, i // 2, i % 2)
-            self._anim_targets.append(tile)
-        lay.addLayout(grid)
+        lay.addSpacing(6)
+        lay.addWidget(section_label("快捷入口", side))
+        for icon, text, slot in (
+            ("clock", "版本日志", lambda: show_changelog(self)),
+            ("download", "检查更新", lambda: self.check_update(manual=True)),
+            ("settings", "设置", self.open_settings),
+            ("info", "关于", self.show_about),
+        ):
+            row = ListRow(icon, text, parent=side)
+            row.clicked.connect(slot)
+            lay.addWidget(row)
 
         lay.addStretch(1)
-        lay.addWidget(hline(side))
-        hint = ElidedLabel("数据目录：%s" % loader.data_dir(), side)
-        hint.setObjectName("SideMuted")
-        hint.set_full_text("数据目录：%s" % loader.data_dir())
-        lay.addWidget(hint)
-        tip = QLabel("拖拽线表文件到窗口也可以导入", side)
-        tip.setObjectName("SideMuted")
-        lay.addWidget(tip)
+        foot = QWidget(side)
+        foot_lay = QHBoxLayout(foot)
+        foot_lay.setContentsMargins(8, 0, 8, 0)
+        foot_lay.setSpacing(8)
+        dot = QWidget(foot)
+        dot.setFixedSize(7, 7)
+        dot.setStyleSheet("background:%s;border-radius:3px;" % TOKENS.primary)
+        foot_lay.addWidget(dot)
+        ver = QLabel("v%s · 本地数据" % __version__, foot)
+        ver.setObjectName("SideMuted")
+        ver.setToolTip("数据目录：%s" % loader.data_dir())
+        foot_lay.addWidget(ver)
+        foot_lay.addStretch(1)
+        lay.addWidget(foot)
+
+        self._anim_targets.append(side)
         return side
 
     # ---------------- 工作区
-    def _build_workspace(self) -> QWidget:
+    def _build_main(self) -> QWidget:
         wrap = QWidget(self)
         lay = QVBoxLayout(wrap)
-        lay.setContentsMargins(16, 12, 16, 10)
-        lay.setSpacing(8)
+        lay.setContentsMargins(20, 16, 20, 12)
+        lay.setSpacing(14)
         self._anim_targets.append(wrap)
 
+        # 页头
         head = QHBoxLayout()
-        self.lbl_workspace = QLabel("MBOM 预览", wrap)
-        self.lbl_workspace.setStyleSheet("font-weight:600;font-size:14px;")
-        head.addWidget(self.lbl_workspace)
+        head.setSpacing(10)
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        t = QLabel("线表转 MBOM", wrap)
+        t.setObjectName("PageTitle")
+        titles.addWidget(t)
+        sub = QLabel("回路表 → 教程版 43 列 · 7 个页签 · 自动分组与看板号", wrap)
+        sub.setObjectName("PageSub")
+        titles.addWidget(sub)
+        head.addLayout(titles)
         head.addStretch(1)
-        self.lbl_state = QLabel("等待导入线表", wrap)
-        self.lbl_state.setStyleSheet("color:%s;font-size:%dpx;"
-                                     % (TOKENS.text_tertiary, TOKENS.fs_small))
-        head.addWidget(self.lbl_state)
+
+        self.pill = QLabel("就绪", wrap)
+        self.pill.setObjectName("StatusPill")
+        self.pill.setProperty("kind", "")
+        head.addWidget(self.pill)
+
+        btn_history = QPushButton(wrap)
+        btn_history.setObjectName("IconOnly")
+        btn_history.setIcon(svg_icon("clock", TOKENS.text_secondary, 18))
+        btn_history.setFixedSize(34, 34)
+        btn_history.setToolTip("历史记录")
+        btn_history.clicked.connect(self.show_history)
+        head.addWidget(btn_history)
+
+        btn_settings = QPushButton(wrap)
+        btn_settings.setObjectName("IconOnly")
+        btn_settings.setIcon(svg_icon("settings", TOKENS.text_secondary, 18))
+        btn_settings.setFixedSize(34, 34)
+        btn_settings.setToolTip("设置")
+        btn_settings.clicked.connect(self.open_settings)
+        head.addWidget(btn_settings)
+
+        self.btn_export = QPushButton("导出 MBOM", wrap)
+        self.btn_export.setObjectName("Secondary")
+        self.btn_export.setMinimumHeight(34)
+        self.btn_export.setToolTip("Ctrl+E")
+        self.btn_export.clicked.connect(self.do_export)
+        head.addWidget(self.btn_export)
+
+        self.btn_convert = QPushButton("开始转换", wrap)
+        self.btn_convert.setObjectName("Primary")
+        self.btn_convert.setMinimumHeight(34)
+        self.btn_convert.setToolTip("Ctrl+Enter")
+        self.btn_convert.clicked.connect(self.do_convert)
+        head.addWidget(self.btn_convert)
         lay.addLayout(head)
 
-        self.tabs = QTabWidget(wrap)
+        # 导入卡片
+        self.import_card = Card(wrap, hoverable=True, margins=(16, 14, 16, 12), spacing=10)
+        card_lay = self.import_card.vbox
+
+        self.import_stack = QStackedWidget(self.import_card)
+        self.drop_zone = DropZone(self.import_card)
+        self.drop_zone.clicked.connect(lambda: self.open_file())
+        self.import_stack.addWidget(self.drop_zone)
+
+        file_wrap = QWidget(self.import_card)
+        fw = QHBoxLayout(file_wrap)
+        fw.setContentsMargins(2, 2, 2, 2)
+        fw.setSpacing(12)
+        chip = QFrameChip(file_wrap, "sheet")
+        fw.addWidget(chip)
+        info = QVBoxLayout()
+        info.setSpacing(2)
+        self.lbl_import_name = ElidedLabel("尚未选择线表文件", file_wrap)
+        self.lbl_import_name.setStyleSheet("font-size:14px;font-weight:600;")
+        info.addWidget(self.lbl_import_name)
+        self.lbl_import_meta = QLabel("支持 .xls / .xlsx / .xlsm", file_wrap)
+        self.lbl_import_meta.setObjectName("CardHint")
+        info.addWidget(self.lbl_import_meta)
+        fw.addLayout(info, 1)
+        self.btn_change = QPushButton("更换", file_wrap)
+        self.btn_change.setObjectName("Ghost")
+        self.btn_change.clicked.connect(lambda: self.open_file())
+        fw.addWidget(self.btn_change)
+        self.btn_clear = QPushButton("清空", file_wrap)
+        self.btn_clear.setObjectName("Ghost")
+        self.btn_clear.clicked.connect(self.clear_file)
+        fw.addWidget(self.btn_clear)
+        self.import_stack.addWidget(file_wrap)
+        card_lay.addWidget(self.import_stack)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(12)
+        self.steps = StepTrail(self.import_card)
+        foot.addWidget(self.steps, 1)
+        self.lbl_state = QLabel("等待导入线表", self.import_card)
+        self.lbl_state.setObjectName("CardHint")
+        foot.addWidget(self.lbl_state)
+        self.progress = AnimatedProgress(self.import_card)
+        self.progress.setFixedWidth(150)
+        self.progress.hide()
+        foot.addWidget(self.progress)
+        self.lbl_elapsed = QLabel("", self.import_card)
+        self.lbl_elapsed.setObjectName("CardHint")
+        foot.addWidget(self.lbl_elapsed)
+        card_lay.addLayout(foot)
+        lay.addWidget(self.import_card)
+        self._anim_targets.append(self.import_card)
+
+        # 结果卡片
+        self.result_card = Card(wrap, hoverable=True, margins=(14, 6, 14, 10), spacing=4)
+        self.tabs = QTabWidget(self.result_card)
+        self.tabs.setObjectName("ResultTabs")
         self.tabs.setDocumentMode(True)
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         self.preview_stack = QStackedWidget(wrap)
         self.preview_stack.addWidget(EmptyState(
-            "还没有转换结果",
-            "先在左侧选择线表文件，点「开始转换」，MBOM 行会出现在这里。", "○"))
+            "还没有转换结果", "选择线表后点「开始转换」，MBOM 行会出现在这里。"))
         self.tbl_preview = self._make_table()
         self.preview_stack.addWidget(self.tbl_preview)
         self.tabs.addTab(self.preview_stack, "MBOM 预览")
 
         self.issues_stack = QStackedWidget(wrap)
         self.issues_stack.addWidget(EmptyState(
-            "校验问题会列在这里",
-            "转换后按「错误 / 警告」分级显示，每条都带源表行号和字段。", "!"))
+            "校验问题会列在这里", "转换后按错误/警告分级显示，每条都带源表行号和字段。",
+            icon="alert"))
         self.tbl_issues = self._make_table()
         self.issues_stack.addWidget(self.tbl_issues)
         self.tabs.addTab(self.issues_stack, "校验问题")
 
         self.summary_stack = QStackedWidget(wrap)
         self.summary_stack.addWidget(EmptyState(
-            "物料汇总为空",
-            "转换后按配置的聚合键合并相同物料，数量为根数，并保留来源行号。", "="))
+            "物料汇总为空", "按聚合键合并相同物料，数量为根数，并保留来源行号。", icon="grid"))
         self.tbl_summary = self._make_table()
         self.summary_stack.addWidget(self.tbl_summary)
         self.tabs.addTab(self.summary_stack, "物料汇总")
 
         self.trace_stack = QStackedWidget(wrap)
         self.trace_stack.addWidget(EmptyState(
-            "来源追溯为空",
-            "转换后每个输出行都能对应回源表行号，便于核对复制行与分组。", "→"))
+            "来源追溯为空", "每个输出行都能对应回源表行号，方便核对复制行与分组。", icon="list"))
         self.tbl_trace = self._make_table()
         self.trace_stack.addWidget(self.tbl_trace)
         self.tabs.addTab(self.trace_stack, "来源追溯")
@@ -298,14 +420,15 @@ class MainWindow(QMainWindow):
         self.txt_log.setReadOnly(True)
         self.txt_log.setMaximumBlockCount(4000)
         self.txt_log.setFont(make_font(12, mono=True))
-        self.txt_log.setStyleSheet("border:1px solid %s;border-radius:6px;" % TOKENS.border)
+        self.txt_log.setStyleSheet("border:none;background:%s;" % TOKENS.surface)
         self.tabs.addTab(self.txt_log, "日志")
 
-        lay.addWidget(self.tabs, 1)
+        self.result_card.vbox.addWidget(self.tabs)
+        lay.addWidget(self.result_card, 1)
+        self._anim_targets.append(self.result_card)
         return wrap
 
     def _autosize(self, table: QTableView, columns: list[str], rows: list[dict]) -> None:
-        """按表头与内容自适应列宽（长文本截断交给单元格省略，不硬塞小字）。"""
         fm = table.fontMetrics()
         for i, col in enumerate(columns):
             head_w = fm.horizontalAdvance(str(col)) + 28
@@ -317,42 +440,126 @@ class MainWindow(QMainWindow):
 
     def _make_table(self) -> QTableView:
         t = QTableView(self)
-        t.setAlternatingRowColors(False)
+        t.setAlternatingRowColors(True)
         t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         t.verticalHeader().setDefaultSectionSize(24)
+        t.verticalHeader().setVisible(False)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         t.horizontalHeader().setHighlightSections(False)
         return t
+
+    # ---------------- 右栏
+    def _build_right_panel(self) -> QWidget:
+        panel = QWidget(self)
+        panel.setFixedWidth(TOKENS.right_w)
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(0, 16, 20, 12)
+        lay.setSpacing(12)
+
+        # 本次结果
+        stats_card = Card(panel, margins=(16, 14, 16, 12), spacing=8)
+        stats_card.vbox.addWidget(CardTitle("本次结果", stats_card))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(10)
+        self.tile_rows = StatTile("输出行", "--", stats_card)
+        self.tile_groups = StatTile("看板分组", "--", stats_card)
+        self.tile_errors = StatTile("错误", "--", stats_card)
+        self.tile_warns = StatTile("警告", "--", stats_card)
+        grid.addWidget(self.tile_rows, 0, 0)
+        grid.addWidget(self.tile_groups, 0, 1)
+        grid.addWidget(self.tile_errors, 1, 0)
+        grid.addWidget(self.tile_warns, 1, 1)
+        stats_card.vbox.addLayout(grid)
+        lay.addWidget(stats_card)
+        self._anim_targets.append(stats_card)
+
+        # 看板分组
+        groups_card = Card(panel, margins=(16, 12, 16, 12), spacing=8)
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        self.lbl_groups = QLabel("看板分组", groups_card)
+        self.lbl_groups.setObjectName("CardTitle")
+        head.addWidget(self.lbl_groups)
+        head.addStretch(1)
+        self.lbl_groups_total = QLabel("--", groups_card)
+        self.lbl_groups_total.setObjectName("CardHint")
+        head.addWidget(self.lbl_groups_total)
+        groups_card.vbox.addLayout(head)
+        self.groups_box = QWidget(groups_card)
+        self.groups_lay = QVBoxLayout(self.groups_box)
+        self.groups_lay.setContentsMargins(0, 0, 0, 0)
+        self.groups_lay.setSpacing(7)
+        groups_card.vbox.addWidget(self.groups_box)
+        lay.addWidget(groups_card)
+        self._anim_targets.append(groups_card)
+
+        # 校验提醒
+        issues_card = Card(panel, margins=(16, 12, 16, 12), spacing=8)
+        head2 = QHBoxLayout()
+        head2.setSpacing(6)
+        t2 = QLabel("校验提醒", issues_card)
+        t2.setObjectName("CardTitle")
+        head2.addWidget(t2)
+        head2.addStretch(1)
+        self.lbl_issue_count = QLabel("--", issues_card)
+        self.lbl_issue_count.setObjectName("Badge")
+        head2.addWidget(self.lbl_issue_count)
+        issues_card.vbox.addLayout(head2)
+        self.issues_box = QWidget(issues_card)
+        self.issues_lay = QVBoxLayout(self.issues_box)
+        self.issues_lay.setContentsMargins(0, 0, 0, 0)
+        self.issues_lay.setSpacing(6)
+        issues_card.vbox.addWidget(self.issues_box)
+        self.btn_issue_all = QPushButton("查看全部", issues_card)
+        self.btn_issue_all.setObjectName("Link")
+        self.btn_issue_all.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        row_all = QHBoxLayout()
+        row_all.addStretch(1)
+        row_all.addWidget(self.btn_issue_all)
+        issues_card.vbox.addLayout(row_all)
+        lay.addWidget(issues_card)
+        self._anim_targets.append(issues_card)
+
+        # 导出
+        export_card = Card(panel, margins=(16, 12, 16, 14), spacing=8)
+        export_card.vbox.addWidget(CardTitle("导出", export_card))
+        hint = QLabel("7 个页签：MBOM / 缺项 / 合压 / 源数据 / 物料 / 追溯 / 说明", export_card)
+        hint.setObjectName("CardHint")
+        hint.setWordWrap(True)
+        export_card.vbox.addWidget(hint)
+        self.btn_export_big = QPushButton("导出 MBOM…", export_card)
+        self.btn_export_big.setObjectName("Primary")
+        self.btn_export_big.setMinimumHeight(36)
+        self.btn_export_big.clicked.connect(self.do_export)
+        export_card.vbox.addWidget(self.btn_export_big)
+        self.lbl_export_path = ElidedLabel("", export_card)
+        self.lbl_export_path.setObjectName("CardHint")
+        export_card.vbox.addWidget(self.lbl_export_path)
+        lay.addStretch(1)
+        lay.addWidget(export_card)
+        self._anim_targets.append(export_card)
+        return panel
 
     # ---------------- 状态栏
     def _build_statusbar(self) -> None:
         sb = self.statusBar()
         sb.setSizeGripEnabled(False)
-        self.pill = QLabel("就绪", self)
-        self.pill.setObjectName("StatusPill")
-        self.pill.setProperty("kind", "")
-        sb.addWidget(self.pill)
-
-        self.progress = AnimatedProgress(self)
-        self.progress.setFixedWidth(240)
-        sb.addWidget(self.progress)
-
-        self.lbl_elapsed = QLabel("", self)
-        sb.addWidget(self.lbl_elapsed)
-
+        self.lbl_status_text = QLabel("就绪", self)
+        self.lbl_status_text.setStyleSheet("color:%s;font-size:%dpx;"
+                                           % (TOKENS.text_secondary, TOKENS.fs_small))
+        sb.addWidget(self.lbl_status_text)
         spacer = QWidget(self)
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         sb.addWidget(spacer, 1)
-
-        counts_wrap = QWidget(self)
-        counts_lay = QHBoxLayout(counts_wrap)
-        counts_lay.setContentsMargins(0, 0, 8, 0)
-        self.lbl_counts = QLabel("行 0 ｜ 错误 0 ｜ 警告 0", counts_wrap)
+        self.lbl_counts = QLabel("行 0 ｜ 错误 0 ｜ 警告 0", self)
         self.lbl_counts.setObjectName("StatusCounts")
-        counts_lay.addWidget(self.lbl_counts)
-        sb.addPermanentWidget(counts_wrap)
+        sb.addPermanentWidget(self.lbl_counts)
+        self.lbl_status_version = QLabel("v%s" % __version__, self)
+        self.lbl_status_version.setObjectName("StatusCounts")
+        sb.addPermanentWidget(self.lbl_status_version)
 
     def _install_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+O"), self, activated=lambda: self.open_file())
@@ -362,11 +569,14 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: show_changelog(self))
         QShortcut(QKeySequence("F5"), self, activated=lambda: self.check_update(manual=True))
 
-    # ============================================================ 初始化数据
+    # ============================================================ 数据初始化
     def _load_templates(self) -> None:
         self.cmb_template.clear()
         for t in loader.list_templates():
-            self.cmb_template.addItem(t["name"], t["id"])
+            short = t["name"].split("（")[0].split("(")[0]
+            self.cmb_template.addItem(short, t["id"])
+            self.cmb_template.setItemData(self.cmb_template.count() - 1, t["name"],
+                                          Qt.ItemDataRole.ToolTipRole)
 
     def _install_log_handler(self) -> None:
         self._log_handler = QtLogHandler()
@@ -380,6 +590,29 @@ class MainWindow(QMainWindow):
         enabled = self.db.get_setting("ui.animations", True)
         animations.set_animations_enabled(bool(enabled))
 
+    def _refresh_recent(self) -> None:
+        _clear_layout(self.recent_lay)
+        try:
+            runs = self.db.list_runs(4)
+        except Exception:
+            runs = []
+        if not runs:
+            empty = QLabel("还没有转换记录", self.recent_box)
+            empty.setObjectName("SideMuted")
+            empty.setContentsMargins(10, 4, 8, 4)
+            self.recent_lay.addWidget(empty)
+            return
+        for r in runs:
+            stem = Path(str(r.get("src_path") or "未命名")).stem
+            parts = [p for p in stem.split("_") if p]
+            name = parts[-2] if len(parts) >= 3 else parts[-1]
+            meta = "%s 行 · %s 警告" % (r.get("rows", 0), r.get("warnings", 0))
+            row = ListRow("clock", name, subtitle=meta,
+                          trailing=str(r.get("created_at", ""))[5:16], parent=self.recent_box)
+            row.lbl_title.setStyleSheet("font-size:12px;")
+            row.lbl_title.setToolTip(stem)
+            self.recent_lay.addWidget(row)
+
     # ============================================================ 状态
     def _set_pill(self, kind: str, text: str) -> None:
         self.pill.setProperty("kind", kind)
@@ -388,26 +621,29 @@ class MainWindow(QMainWindow):
         self.pill.style().polish(self.pill)
 
     def _set_busy(self, busy: bool) -> None:
-        for w in (self.btn_open, self.btn_convert, self.cmb_template):
+        for w in (self.btn_convert, self.btn_export, self.cmb_template,
+                  self.btn_export_big, self.btn_change, self.btn_clear):
             w.setEnabled(not busy)
         if not busy:
             self._update_actions()
 
     def _update_actions(self) -> None:
-        self.btn_convert.setEnabled(bool(self.src_path))
-        self.btn_export.setEnabled(bool(self.result and self.result.rows))
+        has_file = bool(self.src_path)
+        has_result = bool(self.result and self.result.rows)
+        self.btn_convert.setEnabled(has_file)
+        self.btn_export.setEnabled(has_result)
+        self.btn_export_big.setEnabled(has_result)
+        self.btn_clear.setEnabled(has_file)
 
     def _first_show_animation(self) -> None:
-        """首次进入：品牌 → 侧栏任务 → 执行 → 指标 → 工作区依次出场。"""
         if not animations.animations_enabled():
             return
-        animations.stagger_fade(self._anim_targets[:], gap=45)
+        animations.stagger_fade(self._anim_targets[:], gap=50)
 
     def _on_tab_changed(self, index: int) -> None:
         w = self.tabs.widget(index)
         if w is not None:
             animations.tab_fade(w)
-        self.lbl_workspace.setText(self.tabs.tabText(index))
 
     # ============================================================ 打开 / 转换 / 导出
     def open_file(self, path: str | None = None) -> None:
@@ -418,16 +654,40 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self.src_path = path
-        self.lbl_file.set_full_text("线表：%s" % Path(path).name)
-        self.lbl_file.setToolTip(path)
-        self.lbl_state.setText("已选择线表 · 等待转换")
+        name = Path(path).name
+        short = _short_name(path)
+        self.file_row.lbl_title.setText(short)
+        self.file_row.setToolTip(path)
+        self.file_row.lbl_title.setToolTip(path)
+        self.lbl_file_meta.setText("已选择 · 等待转换")
+        self.lbl_import_name.set_full_text(name)
+        self.lbl_import_name.setToolTip(path)
+        tname = self.cmb_template.itemData(self.cmb_template.currentIndex(),
+                                           Qt.ItemDataRole.ToolTipRole) or \
+            self.cmb_template.currentText()
+        self.lbl_import_meta.setText("模板：%s" % tname)
+        self.import_stack.setCurrentIndex(1)
+        self.drop_zone.set_drag(False)
         self.steps.set_current(1)
         self._reset_result()
         self._update_actions()
         self._set_pill("", "就绪")
+        self.lbl_status_text.setText("已选择线表，等待转换")
         self.lbl_counts.setText("行 0 ｜ 错误 0 ｜ 警告 0")
-        Toast.show_toast(self, "已选择线表：%s" % Path(path).name, "info")
+        Toast.show_toast(self, "已选择线表：%s" % name, "info")
         log.info("选择线表：%s", path)
+
+    def clear_file(self) -> None:
+        self.src_path = ""
+        self.file_row.lbl_title.setText("尚未选择线表")
+        self.lbl_file_meta.setText("支持 .xls / .xlsx / .xlsm")
+        self.lbl_import_name.set_full_text("尚未选择线表文件")
+        self.lbl_import_meta.setText("支持 .xls / .xlsx / .xlsm")
+        self.import_stack.setCurrentIndex(0)
+        self._reset_result()
+        self._update_actions()
+        self._set_pill("", "就绪")
+        self.lbl_status_text.setText("就绪")
 
     def _reset_result(self) -> None:
         self.result = None
@@ -435,10 +695,29 @@ class MainWindow(QMainWindow):
         self.issues_stack.setCurrentIndex(0)
         self.summary_stack.setCurrentIndex(0)
         self.trace_stack.setCurrentIndex(0)
-        for tile in (self.tile_rows, self.tile_errors, self.tile_warns, self.tile_groups):
+        for tile in (self.tile_rows, self.tile_groups, self.tile_errors, self.tile_warns):
             tile.set_value("--", animate=False)
+        self.lbl_groups_total.setText("--")
+        self.lbl_groups_total.hide()
+        self.lbl_issue_count.setText("--")
+        self.lbl_issue_count.hide()
+        self.btn_issue_all.hide()
+        _clear_layout(self.groups_lay)
+        _clear_layout(self.issues_lay)
+        hint = QLabel("转换后按焊点 / 配置组统计", self.groups_box)
+        hint.setObjectName("CardHint")
+        self.groups_lay.addWidget(hint)
+        hint2 = QLabel("转换后显示缺项与告警摘要", self.issues_box)
+        hint2.setObjectName("CardHint")
+        self.issues_lay.addWidget(hint2)
         self.progress.set_target(0, 0)
+        self.progress.hide()
         self.lbl_elapsed.setText("")
+        self.lbl_elapsed.hide()
+        self.steps.reset()
+        for i, text in enumerate(("MBOM 预览", "校验问题", "物料汇总", "来源追溯", "日志")):
+            self.tabs.setTabText(i, text)
+        self.btn_convert.setText("开始转换")
 
     def do_convert(self) -> None:
         if not self.src_path:
@@ -456,9 +735,12 @@ class MainWindow(QMainWindow):
         self._set_busy(True)
         self.steps.set_current(1)
         self.lbl_state.setText("转换中…")
+        self.lbl_status_text.setText("转换中…")
         self._set_pill("running", "转换中")
+        self.progress.show()
         self.progress.set_target(0, 0)
         self.lbl_elapsed.setText("")
+        self.lbl_elapsed.hide()
         self._worker = ConvertWorker(pipeline, self.src_path, None, self)
         self._worker.progress.connect(self._on_progress)
         self._worker.finished_ok.connect(self._on_convert_done)
@@ -468,11 +750,13 @@ class MainWindow(QMainWindow):
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.set_target(pct)
         self.lbl_state.setText(msg)
+        self.lbl_status_text.setText(msg)
 
     def _on_convert_failed(self, msg: str) -> None:
         self._set_busy(False)
         self._set_pill("error", "转换失败")
         self.lbl_state.setText("转换失败")
+        self.lbl_status_text.setText("转换失败")
         Toast.show_toast(self, "转换失败：%s" % msg, "error")
         log.error("转换失败：%s", msg)
 
@@ -480,23 +764,30 @@ class MainWindow(QMainWindow):
         self.result = result
         self._set_busy(False)
         self.progress.set_target(100)
-        self.lbl_elapsed.setText("耗时 %.2f s" % (result.elapsed_ms / 1000.0))
+        elapsed = result.elapsed_ms / 1000.0
+        self.lbl_elapsed.setText("%.1f s" % elapsed)
+        self.lbl_elapsed.show()
         self._fill_tables(result)
         try:
             self.db.save_run(result)
         except Exception:
             log.exception("写历史记录失败")
+        self._refresh_recent()
         self.steps.set_current(2)
         if result.errors:
             self._set_pill("error", "有错误")
-            self.lbl_state.setText("转换完成 · 有 %d 个错误待处理" % len(result.errors))
+            self.lbl_state.setText("完成 · 有错误")
+            self.lbl_status_text.setText("转换完成 · 有 %d 个错误待处理" % len(result.errors))
             Toast.show_toast(self, "转换完成：%d 行，但有 %d 个错误，请先核对"
                              % (len(result.rows), len(result.errors)), "error")
         else:
             self._set_pill("ok", "转换完成")
-            self.lbl_state.setText("转换完成 · 可预览/导出")
+            self.lbl_state.setText("完成")
+            self.lbl_status_text.setText("转换完成 · 可预览 / 导出")
             Toast.show_toast(self, "转换完成：%d 行，%d 个警告"
                              % (len(result.rows), len(result.warnings)), "ok")
+        self.btn_convert.setText("重新转换")
+        self.lbl_file_meta.setText("已转换 · %d 行" % len(result.rows))
         self._update_actions()
 
     def do_export(self) -> None:
@@ -511,6 +802,7 @@ class MainWindow(QMainWindow):
             return
         self._set_pill("running", "导出中")
         self.lbl_state.setText("导出中…")
+        self.lbl_status_text.setText("导出中…")
         self.progress.set_target(0, 0)
         self._export_worker = ExportWorker(self.result, self.rules, path, self)
         self._export_worker.finished_ok.connect(self._on_export_done)
@@ -518,16 +810,21 @@ class MainWindow(QMainWindow):
         self._export_worker.start()
 
     def _on_export_done(self, path: str) -> None:
+        self._last_export = path
         self.progress.set_target(100)
         self.steps.set_current(3)
         self._set_pill("ok", "已导出")
-        self.lbl_state.setText("已导出：%s" % Path(path).name)
+        self.lbl_state.setText("已导出")
+        self.lbl_status_text.setText("已导出：%s" % Path(path).name)
+        self.lbl_export_path.set_full_text("已导出：%s" % Path(path).name)
+        self.lbl_export_path.show()
         Toast.show_toast(self, "已导出：%s" % Path(path).name, "ok")
         log.info("导出完成：%s", path)
 
     def _on_export_failed(self, msg: str) -> None:
         self._set_pill("error", "导出失败")
         self.lbl_state.setText("导出失败")
+        self.lbl_status_text.setText("导出失败")
         Toast.show_toast(self, "导出失败：%s" % msg, "error")
         log.error("导出失败：%s", msg)
 
@@ -572,11 +869,84 @@ class MainWindow(QMainWindow):
         self.trace_stack.setCurrentIndex(1)
 
         self.tile_rows.set_value(len(result.rows))
+        self.tile_groups.set_value(result.stats.get("总组数", 0))
         self.tile_errors.set_value(len(result.errors))
         self.tile_warns.set_value(len(result.warnings))
-        self.tile_groups.set_value(result.stats.get("总组数", 0))
+        self.tile_errors.set_kind("bad" if result.errors else "")
         self.lbl_counts.setText("行 %d ｜ 错误 %d ｜ 警告 %d"
                                 % (len(result.rows), len(result.errors), len(result.warnings)))
+        self.tabs.setTabText(0, "MBOM 预览 · %d" % len(result.rows))
+        self.tabs.setTabText(1, "校验问题 · %d" % len(result.issues))
+        self._fill_group_rows(result)
+        self._fill_issue_hints(result)
+
+    def _fill_group_rows(self, result) -> None:
+        _clear_layout(self.groups_lay)
+        groups = dict(result.stats.get("组数") or {})
+        total = result.stats.get("总组数", sum(groups.values()))
+        self.lbl_groups_total.setText("%d 组" % total)
+        self.lbl_groups_total.show()
+        if not groups:
+            empty = QLabel("转换后按焊点/配置组统计", self.groups_box)
+            empty.setObjectName("CardHint")
+            self.groups_lay.addWidget(empty)
+            return
+        items = sorted(groups.items(), key=lambda kv: kv[1], reverse=True)
+        max_count = max(v for _, v in items) or 1
+        for name, count in items[:7]:
+            row = QWidget(self.groups_box)
+            v = QVBoxLayout(row)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(3)
+            line = QHBoxLayout()
+            name_lab = QLabel(name, row)
+            name_lab.setStyleSheet("font-size:%dpx;color:%s;" % (TOKENS.fs_small,
+                                                                 TOKENS.text_secondary))
+            cnt = QLabel(str(count), row)
+            cnt.setStyleSheet("font-size:%dpx;color:%s;font-weight:600;"
+                              % (TOKENS.fs_small, TOKENS.text))
+            line.addWidget(name_lab)
+            line.addStretch(1)
+            line.addWidget(cnt)
+            v.addLayout(line)
+            bar = _MiniBar(row, min(100, int(count / max_count * 100)))
+            v.addWidget(bar)
+            self.groups_lay.addWidget(row)
+
+    def _fill_issue_hints(self, result) -> None:
+        _clear_layout(self.issues_lay)
+        self.lbl_issue_count.setText("0")
+        self.lbl_issue_count.setProperty("kind", "ok")
+        self.lbl_issue_count.style().unpolish(self.lbl_issue_count)
+        self.lbl_issue_count.style().polish(self.lbl_issue_count)
+        if not result.issues:
+            row = QWidget(self.issues_box)
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 2, 0, 2)
+            h.setSpacing(8)
+            h.addWidget(icon_label("check", TOKENS.success, 16, row))
+            lab = QLabel("没有发现缺项或异常", row)
+            lab.setStyleSheet("font-size:%dpx;color:%s;" % (TOKENS.fs_small, TOKENS.text_secondary))
+            h.addWidget(lab, 1)
+            self.issues_lay.addWidget(row)
+            self.btn_issue_all.hide()
+            return
+        self.lbl_issue_count.setText(str(len(result.issues)))
+        self.lbl_issue_count.setProperty("kind", "")
+        self.lbl_issue_count.style().unpolish(self.lbl_issue_count)
+        self.lbl_issue_count.style().polish(self.lbl_issue_count)
+        self.btn_issue_all.show()
+        for issue in result.issues[:3]:
+            row = QWidget(self.issues_box)
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 1, 0, 1)
+            h.setSpacing(8)
+            color = TOKENS.danger if issue.level == "error" else TOKENS.accent
+            h.addWidget(icon_label("alert", color, 15, row))
+            lab = ElidedLabel(issue.message, row)
+            lab.setStyleSheet("font-size:%dpx;color:%s;" % (TOKENS.fs_small, TOKENS.text_secondary))
+            h.addWidget(lab, 1)
+            self.issues_lay.addWidget(row)
 
     # ============================================================ 设置 / 更新 / 历史
     def _current_template(self) -> dict:
@@ -658,8 +1028,8 @@ class MainWindow(QMainWindow):
                 return
             from ..updater.gitee import is_newer
             if is_newer(info["version"], loader.current_version()):
-                Toast.show_toast(self, "发现新版本 v%s，可点顶栏「检查更新」升级"
-                                 % info["version"], "info", 4200)
+                Toast.show_toast(self, "发现新版本 v%s，可在设置里升级" % info["version"],
+                                 "info", 4200)
 
         self._check_thread.done.connect(on_done)
         self._check_thread.start()
@@ -667,8 +1037,16 @@ class MainWindow(QMainWindow):
     def show_history(self) -> None:
         dlg = QDialog(self)
         dlg.setWindowTitle("历史记录")
-        dlg.resize(960, 520)
+        dlg.resize(980, 540)
         lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(10)
+        title = QLabel("历史记录", dlg)
+        title.setObjectName("DialogTitle")
+        lay.addWidget(title)
+        hint = QLabel("每次转换都会写入本地数据库，可回看行数与告警数量。", dlg)
+        hint.setObjectName("DialogHint")
+        lay.addWidget(hint)
         tbl = QTableWidget(dlg)
         runs = self.db.list_runs(200)
         cols = ["id", "created_at", "src_path", "rows", "errors", "warnings", "out_path"]
@@ -679,7 +1057,7 @@ class MainWindow(QMainWindow):
             for j, c in enumerate(cols):
                 tbl.setItem(i, j, QTableWidgetItem(str(r.get(c, ""))))
         tbl.horizontalHeader().setStretchLastSection(True)
-        lay.addWidget(tbl)
+        lay.addWidget(tbl, 1)
         dlg.exec()
 
     def show_about(self) -> None:
@@ -696,15 +1074,18 @@ class MainWindow(QMainWindow):
             for url in event.mimeData().urls():
                 if url.toLocalFile().lower().endswith((".xls", ".xlsx", ".xlsm")):
                     event.acceptProposedAction()
+                    self.drop_zone.set_drag(True)
                     self.lbl_state.setText("松开即可导入线表")
                     return
         event.ignore()
 
     def dragLeaveEvent(self, event) -> None:
-        self.lbl_state.setText("等待导入线表" if not self.src_path else "已选择线表 · 等待转换")
+        self.drop_zone.set_drag(False)
+        self.lbl_state.setText("等待导入线表" if not self.src_path else "完成 · 可导出")
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event) -> None:
+        self.drop_zone.set_drag(False)
         for url in event.mimeData().urls():
             path = url.toLocalFile()
             if path.lower().endswith((".xls", ".xlsx", ".xlsm")):
@@ -712,3 +1093,39 @@ class MainWindow(QMainWindow):
                 event.acceptProposedAction()
                 return
         event.ignore()
+
+
+class QFrameChip(QWidget):
+    """文件类型圆角块（图标 + 浅绿底）。"""
+
+    def __init__(self, parent=None, icon: str = "sheet"):
+        super().__init__(parent)
+        self.setFixedSize(44, 44)
+        self.setStyleSheet("background:%s;border:1px solid %s;border-radius:10px;"
+                           % (TOKENS.primary_soft, TOKENS.primary_soft_border))
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addStretch(1)
+        lay.addWidget(icon_label(icon, TOKENS.primary, 22, self))
+        lay.addStretch(1)
+
+
+class _MiniBar(QWidget):
+    """看板分组的小进度条。"""
+
+    def __init__(self, parent=None, value: int = 0):
+        super().__init__(parent)
+        self._value = max(0, min(100, value))
+        self.setFixedHeight(4)
+
+    def paintEvent(self, _event) -> None:
+        from PySide6.QtGui import QColor, QPainter
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(TOKENS.surface_sunken))
+        p.drawRoundedRect(0, 0, self.width(), 4, 2, 2)
+        w = int(self.width() * self._value / 100.0)
+        p.setBrush(QColor(TOKENS.primary))
+        p.drawRoundedRect(0, 0, max(4, w), 4, 2, 2)
+        p.end()
