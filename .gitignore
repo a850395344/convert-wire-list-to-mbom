@@ -24,3 +24,7 @@ userdata/
 
 # 构建产物
 packaging/release/
+
+# PyInstaller 自检构建产物
+w2m-selftest*.spec
+
