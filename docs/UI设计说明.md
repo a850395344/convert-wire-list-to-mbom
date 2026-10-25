@@ -70,10 +70,10 @@
 
 ## 5. 安装包
 
-- **管理员安装版**：`packaging/release/wire2mbom-setup-1.2.0.exe`（Inno Setup 6.2.2，`PrivilegesRequired=admin`：安装时请求管理员权限，装到 `Program Files\wire2mbom`）；
-- **当前用户安装版**：`packaging/release/wire2mbom-setup-1.2.0-user.exe`（`PrivilegesRequired=lowest`：不弹 UAC，装到 `%LOCALAPPDATA%\Programs\wire2mbom`，适合被组策略限制的电脑）；
+- **管理员安装版**：`packaging/release/wire2mbom-setup-1.2.1.exe`（Inno Setup 6.2.2，`PrivilegesRequired=admin`：安装时请求管理员权限，装到 `Program Files\wire2mbom`）；
+- **当前用户安装版**：`packaging/release/wire2mbom-setup-1.2.1-user.exe`（`PrivilegesRequired=lowest`：不弹 UAC，装到 `%LOCALAPPDATA%\Programs\wire2mbom`，适合被组策略限制的电脑）；
 - 向导外观与主界面同一套白色 + 绿色视觉：欢迎页大图 `docs/screens/12-installer-large.png`、完成页小图 `13-installer-small.png`、应用图标 `app.ico`，欢迎/完成文案按产品口吻重写；
-- 自动更新包：`packaging/release/wire2mbom-1.2.0.zip`（Gitee Release 资产，资产名需与 `config/updater.json` 的 `asset_pattern` 一致）；
+- 自动更新包：`packaging/release/wire2mbom-1.2.1.zip`（Gitee Release 资产，资产名需与 `config/updater.json` 的 `asset_pattern` 一致）；
 - 安装后配置存 `%LOCALAPPDATA%\wire2mbom\config`，令牌不进安装包（公开仓库不需要 token）。
 
 ## 6. 验收步骤（在你机器上）

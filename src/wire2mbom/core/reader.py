@@ -15,6 +15,36 @@ from .rules import is_rl, note_weld_code
 
 NULL = "-"
 
+_OLE2_MAGIC = bytes.fromhex("d0cf11e0a1b11ae1")
+_ZIP_MAGIC = b"PK\x03\x04"
+
+
+def sniff_excel_format(path: str | os.PathLike) -> str:
+    """按文件头判断真实格式：ole2(老 xls) / zip(新 xlsx) / html / xml / biff / unknown。"""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(1024)
+    except OSError:
+        return "unknown"
+    if head.startswith(_OLE2_MAGIC):
+        return "ole2"
+    if head.startswith(_ZIP_MAGIC):
+        return "zip"
+    low = head.lower()
+    if b"<html" in low or b"<table" in low or b"mime-version" in low:
+        return "html"
+    if b"<?xml" in low or b"<workbook" in low:
+        return "xml"
+    if head[:2] in (b"\x09\x08", b"\x09\x04", b"\x09\x02"):
+        return "biff"
+    return "unknown"
+
+
+_MISNAMED_HINT = (
+    "这个文件扩展名是 .xls，但实际内容不是 Excel 97-2003 工作簿，无法按 .xls 解析。\n"
+    "常见原因：WPS/系统导出的是 HTML 或 XML 表格。\n"
+    "处理办法：用 Excel 或 WPS 打开它，另存为「Excel 工作簿（*.xlsx）」后再导入。")
+
 
 class ReaderError(Exception):
     """线表读取失败（文件打不开/模板不匹配等）。"""
@@ -62,12 +92,19 @@ def read_grid(path: str | os.PathLike, sheet_index: int = 0,
     if not p.exists():
         raise ReaderError("文件不存在：%s" % p)
     suffix = p.suffix.lower()
+    fmt = sniff_excel_format(p)
+    if suffix == ".xls":
+        if fmt == "zip":  # 实际是新版 xlsx，只是被改了扩展名
+            return _read_xlsx(p, sheet_index)
+        if fmt in ("html", "xml"):
+            raise ReaderError(_MISNAMED_HINT)
+        return _read_xls(p, sheet_index)
     if suffix in (".xlsx", ".xlsm"):
+        if fmt == "ole2":  # 实际是老版 xls
+            return _read_xls(p, sheet_index)
         if engine == "pandas":
             return _read_xlsx_pandas(p, sheet_index)
         return _read_xlsx(p, sheet_index)
-    if suffix == ".xls":
-        return _read_xls(p, sheet_index)
     raise ReaderError("不支持的文件类型：%s（只支持 .xls / .xlsx / .xlsm）" % suffix)
 
 
@@ -133,7 +170,10 @@ def _read_xls(p: Path, sheet_index: int) -> list[list[str]]:
     try:
         book = xlrd.open_workbook(str(p))
     except Exception as e:
-        raise ReaderError("Excel 打开失败（可能被占用或损坏）：%s\n%s" % (p.name, e)) from e
+        raise ReaderError(
+            "无法按 .xls 解析：%s\n%s\n"
+            "如果是 WPS/系统导出的文件，请在 Excel/WPS 里另存为 .xlsx 后再导入；"
+            "也可能文件被占用或已损坏。" % (p.name, e)) from e
     sh = book.sheet_by_index(min(sheet_index, book.nsheets - 1))
     rows = [[_cell_text(sh.cell_value(r, c)) for c in range(sh.ncols)] for r in range(sh.nrows)]
     for (rlo, rhi, clo, chi) in sh.merged_cells:

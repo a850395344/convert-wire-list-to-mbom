@@ -761,6 +761,23 @@ class MainWindow(QMainWindow):
         log.error("转换失败：%s", msg)
 
     def _on_convert_done(self, result) -> None:
+        # 读取/解析阶段失败：Pipeline 会把它记进 errors 而不是抛异常
+        if not result.rows and result.errors:
+            self._set_busy(False)
+            msg = "\n\n".join(i.message for i in result.errors[:5])
+            self._set_pill("error", "读取失败")
+            self.lbl_state.setText("读取失败")
+            self.lbl_status_text.setText("读取失败 · 详见日志")
+            self.progress.set_target(0, 0)
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("线表读取失败")
+            box.setText("这份线表没能解析出数据，请按提示处理：")
+            box.setInformativeText(msg)
+            box.setDetailedText("日志目录：%s" % (loader.data_dir() / "logs"))
+            box.exec()
+            log.error("线表读取失败：%s", msg)
+            return
         self.result = result
         self._set_busy(False)
         self.progress.set_target(100)
