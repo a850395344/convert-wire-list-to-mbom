@@ -59,13 +59,16 @@ def _sheet_rows(ws) -> list[dict]:
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
         return []
-    # 找表头行（前 5 行里，包含“点位”或“编号”的行）
-    header_idx = 0
-    for i, r in enumerate(rows[:5]):
-        txt = " ".join(_norm(c) for c in r)
-        if "点位" in txt or "编号" in txt or "焊点" in txt:
+    # 找表头行（前 8 行、至少 2 个非空单元格、且含“点位/编号/焊点”）
+    header_idx = None
+    for i, r in enumerate(rows[:8]):
+        cells = [_norm(c) for c in r]
+        txt = " ".join(cells)
+        if sum(1 for c in cells if c) >= 2 and ("点位" in txt or "编号" in txt or "焊点" in txt):
             header_idx = i
             break
+    if header_idx is None:
+        return []
     header = [_norm(c) for c in rows[header_idx]]
     out = []
     for r in rows[header_idx + 1:]:
@@ -80,6 +83,7 @@ class PointsTable:
     weld: dict[str, dict] = field(default_factory=dict)     # code -> {name, dir, level, note}
     ground: dict[str, dict] = field(default_factory=dict)   # code -> {name, gauge, note}
     source_path: str = ""
+    duplicates: list[str] = field(default_factory=list)     # 重复点位编号
 
     @property
     def weld_codes(self) -> set[str]:
@@ -90,7 +94,10 @@ class PointsTable:
         return set(self.ground)
 
     def summary(self) -> str:
-        return "压接 %d 个 · 搭铁 %d 个" % (len(self.weld), len(self.ground))
+        txt = "压接 %d 个 · 搭铁 %d 个" % (len(self.weld), len(self.ground))
+        if self.duplicates:
+            txt += " · 重复编号 %d 个" % len(self.duplicates)
+        return txt
 
 
 def load_points(path: str | os.PathLike) -> PointsTable:
@@ -144,6 +151,8 @@ def load_points(path: str | os.PathLike) -> PointsTable:
             if not code:
                 continue
             key = code.upper()
+            if key in target:
+                table.duplicates.append(key)
             if target is table.weld:
                 d = _pick(row, aliases["dir"]).upper()
                 target[key] = {

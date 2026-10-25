@@ -118,11 +118,48 @@ def db_path() -> Path:
     return data_dir() / "wire2mbom.sqlite3"
 
 
+def _deep_fill(default, cur):
+    """把 bundled 默认里新增的键补进用户配置；用户已有值优先。"""
+    if isinstance(default, dict) and isinstance(cur, dict):
+        out = dict(cur)
+        for k, v in default.items():
+            if k not in out:
+                out[k] = v
+            else:
+                out[k] = _deep_fill(v, out[k])
+        return out
+    return cur
+
+
 def ensure_user_config() -> None:
-    """打包运行时确保 %LOCALAPPDATA%/wire2mbom/config 存在并补齐默认文件。"""
+    """打包运行时确保 %LOCALAPPDATA%/wire2mbom/config 存在并补齐默认文件。
+
+    旧版本升级后，用户 config 里缺的新键会自动从内置默认补齐（用户已改的值保留）。
+    """
     if not is_frozen():
         return
     config_dir()
+    try:
+        base = config_dir()
+        src = bundled_config_dir()
+        for sp in src.rglob("*.json"):
+            rel = sp.relative_to(src)
+            if rel.name.endswith(".local.json"):
+                continue
+            dst = base / rel
+            if not dst.exists():
+                continue
+            try:
+                default = json.loads(sp.read_text(encoding="utf-8"))
+                cur = json.loads(dst.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            merged = _deep_fill(default, cur)
+            if merged != cur:
+                dst.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
+                               encoding="utf-8")
+    except Exception:
+        pass
 
 
 def load_json(rel: str, default: Any = None) -> Any:

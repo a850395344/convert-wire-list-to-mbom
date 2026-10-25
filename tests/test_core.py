@@ -203,3 +203,34 @@ def test_points_template_and_override(tmp_path):
     l3_b137 = {row["看板号3"] for row in r.rows if row["焊点代号"] == "BDS137"}
     assert all(x not in ("-", "", None) for x in l3_b18)   # 点位表指定 3
     assert l3_b137 == {"-"}                                # 点位表指定 2 → 不生成 3
+
+def test_source_gaps_aligned(result):
+    """源数据缺项与校验口径一致：搭铁/压接端、线径颜色空不再计入。"""
+    gaps = result.stats.get("source_gaps") or []
+    assert len(gaps) == 1, gaps
+    assert gaps[0]["缺失字段"] == "客户号"
+    assert all(g["缺失字段"] not in ("端子1", "端子2", "规格", "颜色") for g in gaps)
+
+
+def test_group_kanban_consistency(parsed):
+    """同一分组键的看板2/3必须一致。"""
+    from wire2mbom.core.transform import group_key
+    rules_ = loader.load_rules()
+    rows = parsed[3]
+    g2, g3 = {}, {}
+    for row in rows:
+        k = group_key(row, rules_)
+        if k is None:
+            continue
+        g2.setdefault(k, set()).add(row["看板号2"])
+        g3.setdefault(k, set()).add(row["看板号3"])
+    assert all(len(v) == 1 for v in g2.values())
+    assert all(len(v) == 1 for v in g3.values())
+
+
+def test_deep_fill_defaults():
+    from wire2mbom.config.loader import _deep_fill
+    default = {"a": 1, "b": {"c": 2, "d": 3}, "lst": [1, 2]}
+    user = {"a": 9, "b": {"c": 8}}
+    merged = _deep_fill(default, user)
+    assert merged == {"a": 9, "b": {"c": 8, "d": 3}, "lst": [1, 2]}

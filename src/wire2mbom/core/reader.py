@@ -112,7 +112,13 @@ def _read_xlsx(p: Path, sheet_index: int) -> list[list[str]]:
     from openpyxl import load_workbook
 
     try:
-        wb = load_workbook(str(p), data_only=True)
+        if p.suffix.lower() in (".xlsx", ".xlsm"):
+            wb = load_workbook(str(p), data_only=True)
+        else:
+            # .xls 扩展名但实际是 zip/xlsx：openpyxl 会按扩展名拒绝，改用字节流
+            import io
+
+            wb = load_workbook(io.BytesIO(p.read_bytes()), data_only=True)
     except Exception as e:  # 文件被占用/损坏
         raise ReaderError("Excel 打开失败（可能被占用或损坏）：%s\n%s" % (p.name, e)) from e
     if not wb.worksheets:

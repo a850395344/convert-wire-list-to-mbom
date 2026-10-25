@@ -95,6 +95,7 @@ class MainWindow(QMainWindow):
         self.points_path = ""
         self._worker = None
         self._export_worker = None
+        self._check_thread = None
         self._anim_targets: list[QWidget] = []
         self._last_export = ""
 
@@ -1212,6 +1213,8 @@ class MainWindow(QMainWindow):
                 except Exception:
                     self.done.emit(None)
 
+        if getattr(self, "_check_thread", None) is not None and self._check_thread.isRunning():
+            return
         self._check_thread = _CheckThread(self)
 
         def on_done(info):
@@ -1250,6 +1253,32 @@ class MainWindow(QMainWindow):
         tbl.horizontalHeader().setStretchLastSection(True)
         lay.addWidget(tbl, 1)
         dlg.exec()
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        """退出前收尾后台线程，避免 QThread 被销毁时仍在运行导致崩溃。"""
+        threads = [t for t in (self._worker, self._export_worker, self._check_thread)
+                   if t is not None and t.isRunning()]
+        if threads:
+            ret = QMessageBox.question(
+                self, "正在处理",
+                "转换/导出/检查更新还没结束，现在就退出吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ret != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            for t in threads:
+                try:
+                    t.wait(3000)
+                except Exception:
+                    pass
+                if t.isRunning():
+                    try:
+                        t.terminate()
+                        t.wait(1000)
+                    except Exception:
+                        pass
+        super().closeEvent(event)
 
     def show_about(self) -> None:
         QMessageBox.about(

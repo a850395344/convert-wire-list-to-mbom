@@ -72,7 +72,7 @@ class Pipeline:
             result.aggregation = aggregate(rows, self.rules)
 
             step(80, "源数据缺项统计…")
-            stats["source_gaps"] = _source_gaps(rows, self.rules)
+            stats["source_gaps"] = _source_gaps(rows, self.rules, self.points)
 
             result.rows = rows
             result.stats = stats
@@ -99,30 +99,39 @@ class Pipeline:
 
 
 # ---------------------------------------------------------------- 辅助
-def _source_gaps(rows: list[dict], rules: dict) -> list[dict]:
+def _source_gaps(rows: list[dict], rules: dict, points=None) -> list[dict]:
+    """源表缺项统计；口径与校验一致（搭铁端/压接端不算缺端子，线径/颜色空属正常）。"""
     gaps: list[dict] = []
+    vcfg = rules.get("validation", {})
+    ground_marks = [str(x).upper() for x in (vcfg.get("ground_marks") or ["GB"])]
+    ground_codes = set(points.ground_codes) if points else set()
+    weld_codes = set(points.weld_codes) if points else set()
+
+    def is_ground(label: str) -> bool:
+        lab = str(label or "").strip().upper()
+        return bool(lab) and (lab in ground_codes or any(lab.startswith(m) for m in ground_marks))
+
+    def is_point_weld(label: str) -> bool:
+        lab = str(label or "").strip().upper()
+        return bool(lab) and lab in weld_codes
+
     for row in rows:
         code = row.get("图纸号", NULL)
         mat = category(row.get("材料名称", ""), rules)
         is_bought = mat in ("天线", "气囊总成")
-        for cavk, termk in (("孔位1", "端子1"), ("孔位2", "端子2")):
-            if not is_bought and not is_rl(row.get(cavk), rules) and row.get(termk) == NULL:
+        for cavk, termk, labk in (("孔位1", "端子1", "护套1"), ("孔位2", "端子2", "护套2")):
+            if is_bought or is_rl(row.get(cavk), rules):
+                continue
+            if is_ground(row.get(labk)) or is_point_weld(row.get(labk)):
+                continue
+            if row.get(termk) == NULL:
                 gaps.append({"回路号": code, "材料名称": row.get("材料名称"),
                              "缺失字段": termk, "说明": "连接器端缺端子型号（源表该格为空）",
                              "源表行号": row.get("_src")})
-        if row.get("规格") == NULL:
-            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "规格",
-                         "说明": "源表线径为空", "源表行号": row.get("_src")})
-        if row.get("颜色") == NULL:
-            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "颜色",
-                         "说明": "源表颜色为空", "源表行号": row.get("_src")})
+        # 线径/颜色为空：天线、屏蔽层引线等属正常，不再计入缺项
         if row.get("客户号") == NULL:
             gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "客户号",
                          "说明": "源表供应商零件号为空", "源表行号": row.get("_src")})
-        if mat == "压接线" and row.get("_pat_zero"):
-            gaps.append({"回路号": code, "材料名称": row.get("材料名称"), "缺失字段": "变体标记",
-                         "说明": "源表 12 个变体列都没有 X（无变体归属），已按首个配置组排列",
-                         "源表行号": row.get("_src")})
     return gaps
 
 
