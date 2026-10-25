@@ -91,7 +91,7 @@ python -m pytest tests -q    # pytest 用例（需要 pip install pytest）
 - 界面真实运行（离屏 Qt）：849 行 / 0 错误 / 17 警告，四页签有数据，Toast/版本日志/设置正常；
 - 截图证据：`docs/screens/`（含改造前 `00-before-ui.png`）；
 - 打包 exe：`dist/wire2mbom/wire2mbom.exe` 启动正常（写日志/建 SQLite/读配置）；
-- 安装包：`packaging/release/wire2mbom-setup-1.2.0.exe` 已编译（安装时请求管理员权限）。
+- 安装包：`wire2mbom-setup-1.2.0.exe`（管理员权限，装 Program Files）与 `wire2mbom-setup-1.2.0-user.exe`（仅当前用户，不弹 UAC）均已编译。
 
 样例回归口径（已与人工确认的 V1.1 逐格一致，仅看板号列由 `-` 变为占位码）：
 816 行线 → 849 输出行（33 行配置组复制）、140 分隔行、139 组、焊点行 380、过桥组 11、
@@ -193,7 +193,11 @@ powershell -ExecutionPolicy Bypass -File packaging\build_pyinstaller.ps1
 powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
 ```
 
-产物：`packaging\release\wire2mbom-setup-<version>.exe`（已编译验证：`wire2mbom-setup-1.2.0.exe`）
+产物：
+- `packaging\release\wire2mbom-setup-<version>.exe`：管理员安装（UAC，装到 `Program Files`）；
+- `packaging\release\wire2mbom-setup-<version>-user.exe`：当前用户安装（不弹 UAC，装到 `%LOCALAPPDATA%\Programs\wire2mbom`）。
+
+安装向导使用与主界面同一套白色 + 绿色视觉（`packaging/installer/assets/` 下的向导图与应用图标）。
 - `PrivilegesRequired=admin`：**安装时向用户弹出 UAC，请求管理员权限**，装到 `Program Files\wire2mbom`；
 - 创建开始菜单/可选桌面快捷方式，自带卸载程序；
 - 发布包自动排除 `config/updater.local.json`（令牌不进安装包）。

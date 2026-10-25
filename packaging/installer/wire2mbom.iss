@@ -29,6 +29,11 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64
+; 向导外观（与主界面同一套白色 + 绿色视觉）
+WizardImageFile=assets\wizard-large.png
+WizardSmallImageFile=assets\wizard-small.png
+WizardImageStretch=yes
+SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
 CloseApplications=yes
@@ -46,11 +51,14 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 主程序 + 依赖 + 配置 + Updater.exe + CHANGELOG.md（onedir 打包产物）
 Source: "..\..\dist\wire2mbom\*"; DestDir: "{app}"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
+; 快捷方式/卸载项用的应用图标
+Source: "assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"
 Name: "{group}\{uninstallexe}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; \
+    IconFilename: "{app}\app.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
@@ -68,6 +76,40 @@ function InitializeSetup(): Boolean;
 begin
   Result := True;
 end;
+
+{ 向导外观：白底 + 品牌字号，避免默认灰底与过小标题 }
+
+{ 欢迎页/完成页文案：默认模板太干，改成产品口吻 }
+procedure UpdateWizardText();
+begin
+  if ActiveLanguage() = 'chinesesimplified' then
+  begin
+    WizardForm.WelcomeLabel1.Caption := '欢迎安装 线表转 MBOM';
+    WizardForm.WelcomeLabel2.Caption :=
+      '这个向导会把程序安装到当前用户目录，不需要管理员权限，也不会改动系统设置。' + #13#10 + #13#10 +
+      '支持导入 .xls / .xlsx 回路表，自动生成教程版 43 列 MBOM，并附带预览、校验、追溯与导出。';
+    WizardForm.FinishedHeadingLabel.Caption := '安装完成';
+    WizardForm.FinishedLabel.Caption :=
+      '线表转 MBOM 已安装完成。点击「完成」启动程序；配置文件与转换记录保存在本机用户目录。';
+  end;
+end;
+
+procedure InitializeWizard();
+begin
+  WizardForm.Color := clWhite;
+  WizardForm.WelcomeLabel1.Font.Size := 16;
+  WizardForm.WelcomeLabel1.Font.Style := [fsBold];
+  WizardForm.WelcomeLabel2.Font.Size := 10;
+  WizardForm.WelcomeLabel2.Font.Color := $00666666;
+  WizardForm.PageNameLabel.Font.Size := 14;
+  WizardForm.PageNameLabel.Font.Style := [fsBold];
+  WizardForm.PageDescriptionLabel.Font.Color := $00666666;
+  WizardForm.NextButton.Font.Size := 9;
+  WizardForm.CancelButton.Font.Size := 9;
+  WizardForm.BackButton.Font.Size := 9;
+  UpdateWizardText();
+end;
+
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin

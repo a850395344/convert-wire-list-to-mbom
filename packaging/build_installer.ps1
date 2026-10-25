@@ -47,19 +47,21 @@ if (-not $iscc) {
     Write-Host "   下载：https://jrsoftware.org/isdl.php"
     exit 1
 }
-# 把 iss 里的版本号替换成当前版本（不依赖手工改文件）
-$iss = "packaging\installer\wire2mbom.iss"
-$issText = Get-Content $iss -Raw -Encoding UTF8
-$issText = $issText -replace '#define MyAppVersion "[0-9.]+"', "#define MyAppVersion `"$ver`""
-# Inno Setup 6.2 需要 UTF-8 BOM 才能正确读中文
-[System.IO.File]::WriteAllText((Resolve-Path $iss), $issText, (New-Object System.Text.UTF8Encoding($true)))
-& $iscc $iss
-if ($LASTEXITCODE -ne 0) { throw "安装包编译失败" }
+# 把 iss 里的版本号替换成当前版本（不依赖手工改文件），两个安装包都编
+foreach ($iss in @("packaging\installer\wire2mbom.iss", "packaging\installer\wire2mbom_user.iss")) {
+    $issText = Get-Content $iss -Raw -Encoding UTF8
+    $issText = $issText -replace '#define MyAppVersion "[0-9.]+"', "#define MyAppVersion `"$ver`""
+    # Inno Setup 6.2 需要 UTF-8 BOM 才能正确读中文
+    [System.IO.File]::WriteAllText((Resolve-Path $iss), $issText, (New-Object System.Text.UTF8Encoding($true)))
+    & $iscc $iss
+    if ($LASTEXITCODE -ne 0) { throw "安装包编译失败：$iss" }
+}
 
 Write-Host ""
 Write-Host "完成："
 Write-Host "  便携版目录  dist\wire2mbom\wire2mbom.exe（含 Updater.exe）"
 Write-Host "  自动更新包  $zip"
-Write-Host "  安装包      packaging\release\wire2mbom-setup-$ver.exe（安装时请求管理员权限）"
+Write-Host "  安装包A     packaging\release\wire2mbom-setup-$ver.exe（管理员权限，装到 Program Files）"
+Write-Host "  安装包B     packaging\release\wire2mbom-setup-$ver-user.exe（当前用户，不弹 UAC）"
 Write-Host ""
 Write-Host "发布：Gitee Release tag v$ver，上传 $zip；安装包可放同一 Release 或公司共享盘。"
