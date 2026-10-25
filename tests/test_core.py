@@ -190,15 +190,19 @@ def test_points_template_and_override(tmp_path):
     write_template(tpl)
     pts = load_points(tpl)
     assert "BDS018" in pts.weld and "GB10" in pts.ground
-    assert pts.weld["BDS018"]["level"] == "3"
-    assert pts.weld["BDS137"]["level"] == "2"
-
+    # 模板只保留 点位编号 + 备注
+    assert pts.weld["BDS018"]["level"] == "" and pts.weld["BDS018"]["dir"] == ""
+    # 旧模板里的“方向/看板级别”列仍兼容：手动构造覆盖用例
+    from wire2mbom.core.points import PointsTable
+    pts_override = PointsTable(
+        weld={"BDS018": {"dir": "R&L", "level": "3"}, "BDS137": {"level": "2"}},
+        ground={"GB10": {}})
     src = str(loader.load_rules() and
               __import__("pathlib").Path(
                   r"C:\Users\85039\Music\8320205FJ1_地板线束总成_回路表.xls"))
     if not __import__("pathlib").Path(src).exists():
         return
-    r = Pipeline(template=loader.load_template(), points=pts).run(src)
+    r = Pipeline(template=loader.load_template(), points=pts_override).run(src)
     l3_b18 = {row["看板号3"] for row in r.rows if row["焊点代号"] == "BDS018"}
     l3_b137 = {row["看板号3"] for row in r.rows if row["焊点代号"] == "BDS137"}
     assert all(x not in ("-", "", None) for x in l3_b18)   # 点位表指定 3

@@ -339,6 +339,7 @@ class MainWindow(QMainWindow):
         self.import_stack = QStackedWidget(self.import_card)
         self.drop_zone = DropZone(self.import_card)
         self.drop_zone.clicked.connect(lambda: self.open_file())
+        self.drop_zone.fileDropped.connect(self._handle_dropped_file)
         self.import_stack.addWidget(self.drop_zone)
 
         file_wrap = QWidget(self.import_card)
@@ -688,6 +689,15 @@ class MainWindow(QMainWindow):
             animations.tab_fade(w)
 
     # ============================================================ 打开 / 转换 / 导出
+    def _handle_dropped_file(self, path: str) -> None:
+        """拖入文件：文件名含“点位”当点位表，否则当线表。"""
+        if not path:
+            return
+        if "点位" in Path(path).stem:
+            self._set_points(path)
+        else:
+            self.open_file(path)
+
     def open_file(self, path: str | None = None) -> None:
         if not path:
             path, _ = QFileDialog.getOpenFileName(
@@ -711,6 +721,7 @@ class MainWindow(QMainWindow):
         self.import_stack.setCurrentIndex(1)
         self.drop_zone.set_drag(False)
         self.steps.set_current(1)
+        self._set_busy(False)      # 兜底：清掉可能残留的 busy 状态
         self._reset_result()
         self._update_actions()
         self._set_pill("", "就绪")
@@ -764,10 +775,23 @@ class MainWindow(QMainWindow):
             self._set_points(path)
 
     def _set_points(self, path: str) -> None:
+        self.lbl_points.set_full_text("读取中…")
+        self.lbl_status_text.setText("正在读取点位表：%s" % Path(path).name)
         try:
             table = load_points(path)
         except PointsError as e:
-            QMessageBox.warning(self, "点位表读取失败", str(e))
+            self.lbl_points.set_full_text("未上传 · 压接线/搭铁点位可由点位表识别")
+            self.lbl_status_text.setText("点位表读取失败：%s" % str(e).splitlines()[0])
+            log.warning("点位表读取失败：%s", e)
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("点位表读取失败")
+            box.setText("这份点位表没能识别，请按下面说明处理：")
+            box.setInformativeText(str(e))
+            box.setDetailedText("文件：%s" % path)
+            box.raise_()
+            box.activateWindow()
+            box.exec()
             return
         self.points_path = path
         self.lbl_points.set_full_text("%s · %s" % (Path(path).name, table.summary()))
@@ -1309,10 +1333,7 @@ class MainWindow(QMainWindow):
         for url in event.mimeData().urls():
             path = url.toLocalFile()
             if path.lower().endswith((".xls", ".xlsx", ".xlsm")):
-                if "点位" in Path(path).stem:
-                    self._set_points(path)
-                else:
-                    self.open_file(path)
+                self._handle_dropped_file(path)
                 event.acceptProposedAction()
                 return
         event.ignore()

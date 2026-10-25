@@ -64,7 +64,8 @@ def _sheet_rows(ws) -> list[dict]:
     for i, r in enumerate(rows[:8]):
         cells = [_norm(c) for c in r]
         txt = " ".join(cells)
-        if sum(1 for c in cells if c) >= 2 and ("点位" in txt or "编号" in txt or "焊点" in txt):
+        strong = any(k in txt for k in ("点位编号", "编号", "点号", "焊点代号"))
+        if strong or (sum(1 for c in cells if c) >= 2 and ("点位" in txt or "焊点" in txt)):
             header_idx = i
             break
     if header_idx is None:
@@ -104,6 +105,8 @@ def load_points(path: str | os.PathLike) -> PointsTable:
     p = Path(path)
     if not p.exists():
         raise PointsError("点位表不存在：%s" % p)
+    if p.suffix.lower() == ".xls":
+        raise PointsError("点位表只支持 .xlsx。请在 Excel/WPS 里把这份表「另存为 .xlsx」后再上传。")
     try:
         wb = load_workbook(str(p), data_only=True)
     except Exception as e:
@@ -124,6 +127,32 @@ def load_points(path: str | os.PathLike) -> PointsTable:
             first = rows[0]
             type_key = next((k for k in first if "类型" in k), "")
             if not type_key:
+                # 没类型列：按编号前缀推断，GB 等搭铁标识→搭铁点，其余→压接点
+                try:
+                    from ..config import loader as _loader
+
+                    marks = [str(x).upper() for x in
+                             ((_loader.load_rules().get("validation") or {}).get("ground_marks") or ["GB"])]
+                except Exception:
+                    marks = ["GB"]
+                for row in rows:
+                    code = _pick(row, _WELD_ALIASES["code"])
+                    if not code:
+                        continue
+                    code = code.upper()
+                    if any(code.startswith(m) for m in marks):
+                        table.ground[code] = {"name": _pick(row, _GROUND_ALIASES["name"]),
+                                              "gauge": _pick(row, _GROUND_ALIASES["gauge"]),
+                                              "note": _pick(row, _GROUND_ALIASES["note"])}
+                    else:
+                        d = _pick(row, _WELD_ALIASES["dir"]).upper()
+                        table.weld[code] = {
+                            "name": _pick(row, _WELD_ALIASES["name"]),
+                            "dir": _DIR_MAP.get(d, d),
+                            "level": _norm(row.get(next((k for k in first if "看板" in k or "级别" in k), ""), "")),
+                            "note": _pick(row, _WELD_ALIASES["note"]),
+                        }
+                found_sheet = True
                 continue
             for row in rows:
                 code = _pick(row, _WELD_ALIASES["code"])
@@ -182,37 +211,37 @@ def write_template(path: str | os.PathLike) -> str:
 
     ws = wb.active
     ws.title = "压接线点位"
-    weld_headers = ["点位编号", "方向(R/L/R&L)", "看板级别(2/3)", "备注"]
+    weld_headers = ["点位编号", "备注"]
     ws.append(weld_headers)
-    ws.append(["BDS018", "R&L", "3", "方向/看板级别可留空，留空则按现有规则自动识别"])
-    ws.append(["BDS137", "", "2", ""])
+    ws.append(["BDS018", "示例：BDS018 压接点，可删"])
+    ws.append(["BDS137", ""])
     for c in range(1, len(weld_headers) + 1):
         cell = ws.cell(1, c)
         cell.fill = head_fill
         cell.font = head_font
         cell.alignment = Alignment(horizontal="center")
-        ws.column_dimensions[get_column_letter(c)].width = [16, 16, 16, 44][c - 1]
+        ws.column_dimensions[get_column_letter(c)].width = [16, 60][c - 1]
     ws.freeze_panes = "A2"
 
     ws2 = wb.create_sheet("搭铁线点位")
-    ground_headers = ["点位编号", "线径", "备注"]
+    ground_headers = ["点位编号", "备注"]
     ws2.append(ground_headers)
-    ws2.append(["GB10", "", "标号 GB 开头的端点是搭铁点，端子为空属正常"])
+    ws2.append(["GB10", "示例：GB10 搭铁点，可删"])
     for c in range(1, len(ground_headers) + 1):
         cell = ws2.cell(1, c)
         cell.fill = head_fill
         cell.font = head_font
         cell.alignment = Alignment(horizontal="center")
-        ws2.column_dimensions[get_column_letter(c)].width = [16, 12, 50][c - 1]
+        ws2.column_dimensions[get_column_letter(c)].width = [16, 60][c - 1]
     ws2.freeze_panes = "A2"
 
     ws3 = wb.create_sheet("填写说明")
     lines = [
         "点位表填写说明",
         "",
-        "1. 「压接线点位」：填点位编号（如 BDS018）、可选方向（R/L/R&L）和看板级别（2/3）、备注。",
-        "2. 「搭铁线点位」：填点位编号（如 GB10/GB04）、可选线径、备注。",
-        "3. 方向留空 → 程序按源表孔位 R/L 自动判断；看板级别留空 → 按现有规则（复杂焊点/线径≥2.5）自动判断。",
+        "1. 「压接线点位」：填点位编号（如 BDS018）、备注（可选）。",
+        "2. 「搭铁线点位」：填点位编号（如 GB10/GB04）、备注（可选）。",
+        "3. 方向/看板级别不在这张表里填：方向由源表孔位 R/L 判断，看板级别按现有规则自动判断。",
         "4. 填了的会优先使用；点位表不修改线表，只用于识别。",
         "5. 示例行可删可改；点位编号必填，其它列可空。",
     ]

@@ -14,7 +14,8 @@ from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, Q
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
                                QHBoxLayout, QLabel, QProgressBar, QSizePolicy,
-                               QToolButton, QVBoxLayout, QWidget)
+                               QToolButton, QVBoxLayout, QWidget, QPushButton,
+)
 
 from . import animations
 from .theme import TOKENS, make_font
@@ -380,13 +381,15 @@ class StepTrail(QWidget):
 # ---------------------------------------------------------------- 拖拽区
 class DropZone(QFrame):
     clicked = Signal()
+    fileDropped = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("DropZone")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setMinimumHeight(96)
+        self.setMinimumHeight(110)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAcceptDrops(True)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(6)
@@ -405,12 +408,48 @@ class DropZone(QFrame):
         self.lbl_hint.setObjectName("CardHint")
         self.lbl_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.lbl_hint)
+        # 明确的“选择线表文件”按钮：不依赖点击区域命中，必有一处可点
+        self.btn_pick = QPushButton("选择线表文件", self)
+        self.btn_pick.setObjectName("Primary")
+        self.btn_pick.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_pick.setMinimumHeight(32)
+        self.btn_pick.clicked.connect(self.clicked.emit)
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_row.addWidget(self.btn_pick)
+        btn_row.addStretch(1)
+        lay.addLayout(btn_row)
         lay.addStretch(1)
+        # 子控件不接收鼠标事件，点击统一落到 DropZone
+        for w in (self._icon, self.lbl_title, self.lbl_hint):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mousePressEvent(event)
+
+    # ---- 拖拽：落在中间区域也能导入（之前只有主窗口接收）
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            self.set_drag(True)
+
+    def dragMoveEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event) -> None:
+        self.set_drag(False)
+
+    def dropEvent(self, event) -> None:
+        self.set_drag(False)
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if path.lower().endswith((".xls", ".xlsx", ".xlsm")):
+                self.fileDropped.emit(path)
+                event.acceptProposedAction()
+                return
 
     def set_drag(self, on: bool) -> None:
         self.setProperty("drag", "true" if on else "false")
