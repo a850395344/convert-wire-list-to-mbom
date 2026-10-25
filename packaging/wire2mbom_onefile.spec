@@ -17,6 +17,7 @@ a = Analysis(
     datas=[
         (str(PROJ / "config"), "config"),
         (str(PROJ / "CHANGELOG.md"), "."),
+        (str(ASSETS / "app.ico"), "assets"),
     ],
     # .xls / .xlsx 读取库显式带上，避免嵌套 import 漏收
     hiddenimports=["xlrd", "openpyxl", "et_xmlfile", "tkinter"],

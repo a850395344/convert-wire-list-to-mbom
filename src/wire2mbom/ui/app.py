@@ -33,6 +33,7 @@ def main() -> int:
     setup_logging(logging.INFO)
 
     from PySide6.QtCore import QPropertyAnimation, QTimer, Qt
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     from .theme import TOKENS, apply_theme
@@ -44,6 +45,15 @@ def main() -> int:
     app.setApplicationDisplayName("线表转 MBOM")
     app.setStyle("Fusion")
     apply_theme(app, TOKENS)
+    # 应用图标：任务栏/标题栏统一用软件图标（不是 Python/Qt 默认图标）
+    try:
+        from ..respath import asset_path
+
+        icon_file = asset_path("app.ico")
+        if icon_file:
+            app.setWindowIcon(QIcon(str(icon_file)))
+    except Exception:
+        pass
 
     _splash_text("正在加载界面…")
     from .main_window import MainWindow  # 延迟导入：让闪屏先出现

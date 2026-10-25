@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Qt, QThread, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog,
                                QFileDialog, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -721,18 +721,25 @@ class MainWindow(QMainWindow):
     def download_points_template(self) -> None:
         from ..core.points import write_template as _write
 
+        desktop = Path.home() / "Desktop"
+        default_dir = desktop if desktop.exists() else Path.home()
         path, _ = QFileDialog.getSaveFileName(
-            self, "保存点位表模板", str(Path.home() / "点位表模板.xlsx"),
+            self, "保存点位表模板", str(default_dir / "点位表模板.xlsx"),
             "Excel 文件 (*.xlsx)")
         if not path:
             return
+        path = str(path)
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"      # 用户没输扩展名时补上，否则会存成无后缀文件
         try:
             _write(path)
+            if not Path(path).exists() or Path(path).stat().st_size == 0:
+                raise RuntimeError("文件没有写入成功")
         except Exception as e:
-            QMessageBox.warning(self, "模板生成失败", str(e))
+            QMessageBox.warning(self, "模板生成失败", "%s\n\n目标：%s" % (e, path))
             return
         Toast.show_toast(self, "模板已保存：%s" % Path(path).name, "ok")
-        self.lbl_status_text.setText("点位表模板已保存到：%s" % path)
+        self.lbl_status_text.setText("点位表模板已保存：%s" % path)
 
     def upload_points(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
