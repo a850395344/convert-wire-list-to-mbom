@@ -46,7 +46,7 @@
 环境：PySide6 6.12.0 / xlrd 2.0.2 / pytest 9.1.1 / PyInstaller 6.22.3。
 流程：打开 `8320205FJ1_地板线束总成_回路表.xls` → 转换 → 四页签/右栏/Toast/版本日志/设置。
 
-- 转换结果：**848 行 / 0 错误 / 10 警告**，耗时约 0.7 s；
+- 转换结果：**848 行 / 0 错误 / 1 警告**，耗时约 0.7 s；
 - `python -m pytest tests -q` → **9 passed**；`run_tests.py` → **23/23**；
 - 打包 exe 启动正常（建配置、SQLite、日志），安装包 v1.2.0 已用 Inno Setup 编译。
 

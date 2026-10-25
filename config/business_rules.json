@@ -289,7 +289,11 @@
     "warn_empty_length": true,
     "warn_note_weld_direction": true,
     "warn_variant_empty": true,
-    "warn_connector_terminal_empty": true
+    "warn_connector_terminal_empty": true,
+    "ground_marks": [
+      "GB"
+    ],
+    "ground_comment": "标号以这些前缀开头的端点是搭铁点（如 GB10/GB04），搭铁端不需要端子型号，端为空不告警"
   },
   "kanban": {
     "levels": {
