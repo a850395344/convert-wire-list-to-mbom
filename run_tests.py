@@ -57,8 +57,8 @@ def main() -> int:
     check("输出 848 行（配置列全空=不选，不生成）", len(rows) == 848, str(len(rows)))
     check("焊点行 379 / 过桥 11", stats["焊点行数"] == 379 and stats["过桥行数"] == 11,
           "%s/%s" % (stats["焊点行数"], stats["过桥行数"]))
-    check("总组数 139", stats["总组数"] == 139, str(stats["总组数"]))
-    check("组数分布", stats["组数"].get("压接线") == 72 and stats["组数"].get("双绞压接线") == 50,
+    check("总组数 143", stats["总组数"] == 143, str(stats["总组数"]))
+    check("组数分布", stats["组数"].get("压接线") == 72 and stats["组数"].get("双绞压接线") == 54,
           str(stats["组数"]))
 
     # ---- 分组细节
@@ -83,8 +83,8 @@ def main() -> int:
 
     # ---- 过桥
     bridges = [r for r in rows if "&" in str(r["焊点代号"])]
-    check("过桥 11 根各成一组", len(bridges) == 11
-          and len({group_key(r, rules) for r in bridges}) == 11)
+    check("过桥 11 根 / 按材料+配置归 6 组", len(bridges) == 11
+          and len({group_key(r, rules) for r in bridges}) == 6)
 
     # ---- 备注焊点
     for code, weld in (("PFR05-1", "BDS101"), ("RD209-1", "BDS813")):

@@ -173,6 +173,10 @@ def group_key(row: dict, rules: dict) -> tuple | None:
         return None
     w = str(row.get("焊点代号", "") or "")
     if cat in weld_categories(rules) and w not in ("", NULL):
+        if cat == "双绞压接线":
+            # 双绞压接线：同一材料名称（含 TW 编号）+ 同一配置 → 一组；组内按压接点位排序
+            return (cat, str(row.get("材料名称") or NULL),
+                    str(row.get("_grp_pat") or row["_pat"]))
         if row.get("_bridge"):
             return (cat, "过桥：" + w, str(row.get("_grp_pat") or row["_pat"]))
         return (cat, w, row.get("_grp_pat") or row["_pat"])
@@ -181,7 +185,11 @@ def group_key(row: dict, rules: dict) -> tuple | None:
     if cat == "天线":
         return (cat, row.get("备注") or NULL)
     if cat == "双绞压接线":
-        return (cat, row.get("_tw") or NULL)
+        # 先按材料名称（含 TW 编号）分组，再按压接点位，最后按配置组拆开
+        if w not in ("", NULL):
+            return (cat, str(row.get("材料名称") or NULL), w,
+                    str(row.get("_grp_pat") or row["_pat"]))
+        return (cat, str(row.get("材料名称") or NULL), str(row.get("_tw") or NULL))
     return (cat, row.get("客户号") or NULL)
 
 
@@ -194,6 +202,10 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
         w = str(r.get("焊点代号", "") or "")
         if cat0 in weld_cats and w not in ("", NULL):
             gp = str(r.get("_grp_pat") or r["_pat"])
+            if cat0 == "双绞压接线":
+                # 与 group_key 保持一致：材料 → 配置组 → 压接点位
+                return (order.get(cat0, 99), str(r.get("材料名称") or NULL),
+                        gp, w, r["_src"])
             if r.get("_bridge"):
                 return (order.get(cat0, 99), w.split("&")[0], 1, (-gp.count("1"), gp), r["_src"])
             return (order.get(cat0, 99), w, 0, (-gp.count("1"), gp), r["_src"])
