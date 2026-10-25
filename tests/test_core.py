@@ -180,3 +180,26 @@ def test_export(result, tmp_path):
     assert n_sep == 140
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65
+
+def test_points_template_and_override(tmp_path):
+    """点位表：模板可生成、能解析，且看板级别覆盖自动判据。"""
+    from wire2mbom.core.points import load_points, write_template
+    from wire2mbom.core.pipeline import Pipeline
+
+    tpl = tmp_path / "点位表.xlsx"
+    write_template(tpl)
+    pts = load_points(tpl)
+    assert "BDS018" in pts.weld and "GB10" in pts.ground
+    assert pts.weld["BDS018"]["level"] == "3"
+    assert pts.weld["BDS137"]["level"] == "2"
+
+    src = str(loader.load_rules() and
+              __import__("pathlib").Path(
+                  r"C:\Users\85039\Music\8320205FJ1_地板线束总成_回路表.xls"))
+    if not __import__("pathlib").Path(src).exists():
+        return
+    r = Pipeline(template=loader.load_template(), points=pts).run(src)
+    l3_b18 = {row["看板号3"] for row in r.rows if row["焊点代号"] == "BDS018"}
+    l3_b137 = {row["看板号3"] for row in r.rows if row["焊点代号"] == "BDS137"}
+    assert all(x not in ("-", "", None) for x in l3_b18)   # 点位表指定 3
+    assert l3_b137 == {"-"}                                # 点位表指定 2 → 不生成 3

@@ -16,7 +16,7 @@ def _issue(level: str, code: str, msg: str, src_row: int | None = None,
 
 
 def validate(meta: dict, records: list[WireRecord], rows: list[dict],
-             rules: dict, template: dict) -> list[Issue]:
+             rules: dict, template: dict, points=None) -> list[Issue]:
     issues: list[Issue] = []
     vcfg = rules.get("validation", {})
     required = list(template.get("required_fields") or vcfg.get("required_fields") or ["回路号"])
@@ -41,19 +41,28 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
         mat = classify_material(f, rules, has_weld)
         is_bought = mat in ("天线", "气囊总成")
         ground_marks = [str(x).upper() for x in (vcfg.get("ground_marks") or ["GB"])]
+        ground_codes = set(points.ground_codes) if points else set()
+        weld_codes = set(points.weld_codes) if points else set()
 
         def _is_ground(label_field: str) -> bool:
-            """标号以 GB 等前缀开头 = 搭铁点：搭铁端不需要端子型号。"""
+            """搭铁点（点位表给的编号，或 GB 等前缀）：搭铁端不需要端子型号。"""
             lab = str(f.get(label_field, "") or "").strip().upper()
-            return bool(lab) and any(lab.startswith(m) for m in ground_marks)
+            if not lab:
+                return False
+            return lab in ground_codes or any(lab.startswith(m) for m in ground_marks)
+
+        def _is_point_weld(label_field: str) -> bool:
+            """点位表识别出的压接端：同样不需要端子型号。"""
+            lab = str(f.get(label_field, "") or "").strip().upper()
+            return bool(lab) and lab in weld_codes
 
         if vcfg.get("warn_connector_terminal_empty", True) and not is_bought:
             if (not rec.left_weld and str(f.get("左端子", "") or "").strip() in ("", NULL)
-                    and not _is_ground("左标号")):
+                    and not _is_ground("左标号") and not _is_point_weld("左标号")):
                 issues.append(_issue("warn", "GAP_端子1", "连接器端缺端子型号（源表该格为空）",
                                      rec.src_row, "左端子"))
             if (not rec.right_weld and str(f.get("右端子", "") or "").strip() in ("", NULL)
-                    and not _is_ground("右标号")):
+                    and not _is_ground("右标号") and not _is_point_weld("右标号")):
                 issues.append(_issue("warn", "GAP_端子2", "连接器端缺端子型号（源表该格为空）",
                                      rec.src_row, "右端子"))
         code = str(f.get("回路号", "") or "").strip()

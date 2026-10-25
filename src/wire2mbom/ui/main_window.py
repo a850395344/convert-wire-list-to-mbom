@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
 
 from ..config import loader
 from ..core.pipeline import Pipeline
+from ..core.points import PointsError, load_points, write_template
 from ..storage.db import Database
 from ..version import APP_TITLE, __version__
 from . import animations
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
         self.template = loader.load_template()
         self.result = None
         self.src_path = ""
+        self.points_path = ""
         self._worker = None
         self._export_worker = None
         self._anim_targets: list[QWidget] = []
@@ -364,6 +366,33 @@ class MainWindow(QMainWindow):
         self.import_stack.addWidget(file_wrap)
         card_lay.addWidget(self.import_stack)
 
+        # 点位表（可选）：压接线点位 / 搭铁线点位
+        points_row = QWidget(self.import_card)
+        pr = QHBoxLayout(points_row)
+        pr.setContentsMargins(2, 0, 2, 0)
+        pr.setSpacing(8)
+        pr.addWidget(icon_label("pin", TOKENS.primary, 17, points_row))
+        pl = QLabel("点位表（可选）", points_row)
+        pl.setStyleSheet("font-size:%dpx;font-weight:600;" % TOKENS.fs_small)
+        pr.addWidget(pl)
+        self.lbl_points = ElidedLabel("未上传 · 压接线/搭铁点位可由点位表识别", points_row)
+        self.lbl_points.setObjectName("CardHint")
+        pr.addWidget(self.lbl_points, 1)
+        self.btn_points_tpl = QPushButton("下载模板", points_row)
+        self.btn_points_tpl.setObjectName("Ghost")
+        self.btn_points_tpl.clicked.connect(self.download_points_template)
+        pr.addWidget(self.btn_points_tpl)
+        self.btn_points_up = QPushButton("上传点位表", points_row)
+        self.btn_points_up.setObjectName("Secondary")
+        self.btn_points_up.clicked.connect(self.upload_points)
+        pr.addWidget(self.btn_points_up)
+        self.btn_points_clear = QPushButton("清除", points_row)
+        self.btn_points_clear.setObjectName("Ghost")
+        self.btn_points_clear.clicked.connect(self.clear_points)
+        self.btn_points_clear.hide()
+        pr.addWidget(self.btn_points_clear)
+        card_lay.addWidget(points_row)
+
         foot = QHBoxLayout()
         foot.setSpacing(12)
         self.steps = StepTrail(self.import_card)
@@ -589,6 +618,16 @@ class MainWindow(QMainWindow):
         self.txt_log.appendPlainText(text)
 
     def _restore_settings(self) -> None:
+        try:
+            saved = str(self.db.get_setting("points.path", "") or "")
+            if saved and Path(saved).exists():
+                table = load_points(saved)
+                self.points_path = saved
+                self.lbl_points.set_full_text("%s · %s" % (Path(saved).name, table.summary()))
+                self.lbl_points.setToolTip(saved)
+                self.btn_points_clear.show()
+        except Exception:
+            pass
         enabled = self.db.get_setting("ui.animations", True)
         animations.set_animations_enabled(bool(enabled))
 
@@ -679,6 +718,57 @@ class MainWindow(QMainWindow):
         Toast.show_toast(self, "已选择线表：%s" % name, "info")
         log.info("选择线表：%s", path)
 
+    def download_points_template(self) -> None:
+        from ..core.points import write_template as _write
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "保存点位表模板", str(Path.home() / "点位表模板.xlsx"),
+            "Excel 文件 (*.xlsx)")
+        if not path:
+            return
+        try:
+            _write(path)
+        except Exception as e:
+            QMessageBox.warning(self, "模板生成失败", str(e))
+            return
+        Toast.show_toast(self, "模板已保存：%s" % Path(path).name, "ok")
+        self.lbl_status_text.setText("点位表模板已保存到：%s" % path)
+
+    def upload_points(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择点位表", str(Path.home()),
+            "Excel 文件 (*.xlsx *.xlsm);;所有文件 (*.*)")
+        if path:
+            self._set_points(path)
+
+    def _set_points(self, path: str) -> None:
+        try:
+            table = load_points(path)
+        except PointsError as e:
+            QMessageBox.warning(self, "点位表读取失败", str(e))
+            return
+        self.points_path = path
+        self.lbl_points.set_full_text("%s · %s" % (Path(path).name, table.summary()))
+        self.lbl_points.setToolTip(path)
+        self.btn_points_clear.show()
+        try:
+            self.db.set_setting("points.path", path)
+        except Exception:
+            pass
+        Toast.show_toast(self, "点位表已加载：%s" % table.summary(), "ok")
+        log.info("点位表：%s（%s）", path, table.summary())
+
+    def clear_points(self) -> None:
+        self.points_path = ""
+        self.lbl_points.set_full_text("未上传 · 压接线/搭铁点位可由点位表识别")
+        self.lbl_points.setToolTip("")
+        self.btn_points_clear.hide()
+        try:
+            self.db.set_setting("points.path", "")
+        except Exception:
+            pass
+        Toast.show_toast(self, "已清除点位表", "info")
+
     def clear_file(self) -> None:
         self.src_path = ""
         self.file_row.lbl_title.setText("尚未选择线表")
@@ -730,7 +820,15 @@ class MainWindow(QMainWindow):
             return
         try:
             template = self._current_template()
-            pipeline = Pipeline(template=template, kanban_lookup=self.db.kanban_lookup)
+            points = None
+            if self.points_path:
+                try:
+                    points = load_points(self.points_path)
+                except PointsError as e:
+                    QMessageBox.warning(self, "点位表读取失败", str(e))
+                    return
+            pipeline = Pipeline(template=template, kanban_lookup=self.db.kanban_lookup,
+                                points=points)
         except Exception as e:
             QMessageBox.critical(self, "配置错误", str(e))
             return
@@ -1161,7 +1259,10 @@ class MainWindow(QMainWindow):
         for url in event.mimeData().urls():
             path = url.toLocalFile()
             if path.lower().endswith((".xls", ".xlsx", ".xlsm")):
-                self.open_file(path)
+                if "点位" in Path(path).stem:
+                    self._set_points(path)
+                else:
+                    self.open_file(path)
                 event.acceptProposedAction()
                 return
         event.ignore()

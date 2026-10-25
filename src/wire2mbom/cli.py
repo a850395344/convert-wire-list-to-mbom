@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("convert", help="转换并导出 MBOM")
     p.add_argument("--src", required=True, help="线表 Excel（.xls/.xlsx）")
+    p.add_argument("--points", help="点位表（压接线/搭铁线点位，可选；模板可用 run_gui 里下载）")
     p.add_argument("--out", required=False, help="输出 MBOM 路径（默认同目录 *_MBOM.xlsx）")
     p.add_argument("--template", default=None, help="模板 id（默认第一个）")
     p.add_argument("--no-export", action="store_true", help="只转换不导出（测试用）")

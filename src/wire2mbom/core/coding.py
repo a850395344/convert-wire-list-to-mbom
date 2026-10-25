@@ -44,11 +44,12 @@ def _max_gauge(rows: list[dict]) -> float:
 class KanbanCoder:
     """给输出行填看板号 1~3（看板4 是配置级，不做）。"""
 
-    def __init__(self, rules: dict, meta: dict, lookup=None):
+    def __init__(self, rules: dict, meta: dict, lookup=None, points=None):
         self.rules = rules
         self.meta = meta
         self.kanban = rules.get("kanban", {})
         self.lookup = lookup
+        self.points = points
         self.project = _project_code(meta, self.kanban)
         self.area = str(self.kanban.get("area_default", "1"))
         self.start = int(self.kanban.get("seq_start", 1))
@@ -108,7 +109,19 @@ class KanbanCoder:
         for g, rs in by_group.items():
             cat = category(rs[0].get("材料名称", ""), self.rules)
             level2 = self._code("2", "|".join(map(str, g)))
-            level3 = self._code("3", "|".join(map(str, g))) if self._is_complex(rs) else NULL
+            # 点位表显式给了看板级别 → 优先；否则按复杂焊点规则自动判
+            explicit = []
+            if self.points is not None:
+                for r in rs:
+                    for c in str(r.get("焊点代号", "") or "").split("&"):
+                        c = c.strip().upper()
+                        info = self.points.weld.get(c) if c and c != NULL else None
+                        if info and str(info.get("level") or "") in ("2", "3"):
+                            explicit.append(str(info["level"]))
+            if explicit:
+                level3 = self._code("3", "|".join(map(str, g))) if "3" in explicit else NULL
+            else:
+                level3 = self._code("3", "|".join(map(str, g))) if self._is_complex(rs) else NULL
             for r in rs:
                 r["看板号2"] = level2
                 r["看板号3"] = level3

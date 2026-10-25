@@ -22,8 +22,11 @@ NULL = "-"
 
 
 # ---------------------------------------------------------------- 焊点/过桥
-def weld_of(rec: WireRecord, rules: dict) -> tuple[str, str]:
-    """返回 (焊点代号, 焊点方向)。过桥线用 & 连接；备注焊点方向为 '-'。"""
+def weld_of(rec: WireRecord, rules: dict, points=None) -> tuple[str, str]:
+    """返回 (焊点代号, 焊点方向)。
+
+    优先用源表孔位 R/L；备注焊点/点位表提供方向时用点位表；都没有则 '-'。
+    """
     sep = str(rules.get("weld", {}).get("bridge_separator", "&"))
     codes, dirs = [], []
     if rec.left_weld:
@@ -36,11 +39,25 @@ def weld_of(rec: WireRecord, rules: dict) -> tuple[str, str]:
         return sep.join(codes), sep.join(dirs)
     code = rec.fields.get("_note_weld") or note_weld_code(rec.get("备注"), rules)
     if code:
-        # 备注焊点的方向：孔位里若给了 R/L 就取；源表没给就保留 '-'，不臆造
+        info = (points.weld.get(code.upper()) if points else None) or {}
+        d = str(info.get("dir") or "").strip().upper()
+        if d:
+            return code, d
+        # 孔位里若给了 R/L 就取；源表没给就保留 '-'，不臆造
         sides = [str(rec.fields.get(k, "") or "").strip().upper()
                  for k in ("左孔位", "右孔位")]
         dirs = [s for s in sides if s in ("R", "L")]
         return code, ("&".join(dirs) if dirs else NULL)
+    # 点位表能识别压接点：左/右标号本身是压接点时，按压接处理
+    if points is not None:
+        for field_name in ("左标号", "右标号"):
+            lab = str(rec.fields.get(field_name, "") or "").strip().upper()
+            if lab and lab in points.weld:
+                info = points.weld[lab]
+                d = str(info.get("dir") or "").strip().upper()
+                if not d:
+                    d = "R" if field_name == "右标号" else "L"
+                return lab, d
     return NULL, NULL
 
 
@@ -191,7 +208,7 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
 
 # ---------------------------------------------------------------- 主转换
 def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
-               rules: dict) -> tuple[list[dict], dict]:
+               rules: dict, points=None) -> tuple[list[dict], dict]:
     out: list[dict] = []
     for rec in records:
         f = rec.fields
@@ -206,7 +223,7 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
             net_num = float(net.replace(",", "")) if net else None
         except ValueError:
             net_num = None
-        weld, wdir = weld_of(rec, rules)
+        weld, wdir = weld_of(rec, rules, points)
 
         row = {
             "车型": meta.get("车型") or NULL,

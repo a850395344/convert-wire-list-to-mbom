@@ -26,10 +26,11 @@ NULL = "-"
 
 class Pipeline:
     def __init__(self, rules: dict | None = None, template: dict | None = None,
-                 kanban_lookup=None):
+                 kanban_lookup=None, points=None):
         self.rules = rules or loader.load_rules()
         self.template = template or loader.load_template()
         self.kanban_lookup = kanban_lookup
+        self.points = points
 
     # ------------------------------------------------------------ 主入口
     def run(self, src_path: str | Path, out_path: str | Path | None = None,
@@ -54,7 +55,7 @@ class Pipeline:
             log.info("读取完成：%d 行线，%d 个变体", len(records), len(variants))
 
             step(25, "转换与分组…")
-            rows, stats = build_rows(meta, variants, records, self.rules)
+            rows, stats = build_rows(meta, variants, records, self.rules, self.points)
             log.info("转换完成：%d 输出行", len(rows))
 
             step(55, "合压端子处理…")
@@ -63,7 +64,7 @@ class Pipeline:
             stats["suspects"] = suspects
 
             step(65, "生成看板号…")
-            coder = KanbanCoder(self.rules, meta, lookup=self.kanban_lookup)
+            coder = KanbanCoder(self.rules, meta, lookup=self.kanban_lookup, points=self.points)
             kanban_issues = coder.assign(rows)
             stats["kanban_placeholder"] = coder.placeholder_used
 
@@ -76,7 +77,7 @@ class Pipeline:
             result.rows = rows
             result.stats = stats
             result.issues = list(kanban_issues)
-            result.issues.extend(validate(meta, records, rows, self.rules, self.template))
+            result.issues.extend(validate(meta, records, rows, self.rules, self.template, self.points))
             result.trace = _trace(rows)
             log.info("校验：错误 %d、警告 %d", len(result.errors), len(result.warnings))
 
