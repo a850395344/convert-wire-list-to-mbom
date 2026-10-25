@@ -719,27 +719,41 @@ class MainWindow(QMainWindow):
         log.info("选择线表：%s", path)
 
     def download_points_template(self) -> None:
+        """一键把模板存到桌面（找不到桌面则下载/主目录），不用保存对话框。"""
         from ..core.points import write_template as _write
 
-        desktop = Path.home() / "Desktop"
-        default_dir = desktop if desktop.exists() else Path.home()
-        path, _ = QFileDialog.getSaveFileName(
-            self, "保存点位表模板", str(default_dir / "点位表模板.xlsx"),
-            "Excel 文件 (*.xlsx)")
-        if not path:
-            return
-        path = str(path)
-        if not path.lower().endswith(".xlsx"):
-            path += ".xlsx"      # 用户没输扩展名时补上，否则会存成无后缀文件
+        log.info("点击下载模板")
+        base = None
+        for cand in (Path.home() / "Desktop", Path.home() / "Downloads", Path.home()):
+            if cand.exists():
+                base = cand
+                break
+        if base is None:
+            base = Path.home()
+        target = base / "点位表模板.xlsx"
+        n = 2
+        while target.exists():
+            target = base / ("点位表模板(%d).xlsx" % n)
+            n += 1
         try:
-            _write(path)
-            if not Path(path).exists() or Path(path).stat().st_size == 0:
+            _write(str(target))
+            if not target.exists() or target.stat().st_size == 0:
                 raise RuntimeError("文件没有写入成功")
         except Exception as e:
-            QMessageBox.warning(self, "模板生成失败", "%s\n\n目标：%s" % (e, path))
+            log.exception("模板生成失败")
+            QMessageBox.warning(self, "模板生成失败",
+                                "无法写入：%s\n\n错误：%s" % (target, e))
             return
-        Toast.show_toast(self, "模板已保存：%s" % Path(path).name, "ok")
-        self.lbl_status_text.setText("点位表模板已保存：%s" % path)
+        log.info("模板已保存：%s", target)
+        Toast.show_toast(self, "模板已保存到：%s" % target, "ok")
+        self.lbl_status_text.setText("点位表模板：%s" % target)
+        # 打开资源管理器并选中文件，省得用户找
+        try:
+            import subprocess
+
+            subprocess.Popen(["explorer", "/select,", str(target)])
+        except Exception:
+            pass
 
     def upload_points(self) -> None:
         path, _ = QFileDialog.getOpenFileName(

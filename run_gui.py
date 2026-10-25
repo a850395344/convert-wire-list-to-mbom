@@ -62,6 +62,16 @@ if __name__ == "__main__" and "--apply-update" in sys.argv:
     sys.exit(cli_apply(sys.argv))
 
 
+if __name__ == "__main__" and "--make-template" in sys.argv:
+    # --make-template <输出.xlsx>：打包后验证模板生成（不打开界面）
+    from wire2mbom.core.points import write_template
+
+    i = sys.argv.index("--make-template")
+    target = sys.argv[i + 1] if len(sys.argv) > i + 1 else "点位表模板.xlsx"
+    print(write_template(target))
+    sys.exit(0)
+
+
 if __name__ == "__main__" and "--selftest" in sys.argv:
     i = sys.argv.index("--selftest")
     sys.exit(_selftest(sys.argv[i + 1:]))
