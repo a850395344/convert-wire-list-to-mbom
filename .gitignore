@@ -28,3 +28,7 @@ packaging/release/
 # PyInstaller 自检构建产物
 w2m-selftest*.spec
 
+
+# onefile 备用构建
+wire2mbom_nosplash.spec
+
