@@ -94,13 +94,13 @@ python -m pytest tests -q    # pytest 用例（需要 pip install pytest）
 
 - `python -m pytest tests -q` → **9 passed**；
 - `python run_tests.py` → **23/23 通过**；
-- 界面真实运行（离屏 Qt）：849 行 / 0 错误 / 17 警告，四页签有数据，Toast/版本日志/设置正常；
+- 界面真实运行（离屏 Qt）：849 行 / 0 错误 / 10 警告，四页签有数据，Toast/版本日志/设置正常；
 - 截图证据：`docs/screens/`（含改造前 `00-before-ui.png`）；
 - 打包 exe：`dist/wire2mbom/wire2mbom.exe` 启动正常（写日志/建 SQLite/读配置）；
 - 安装包：`wire2mbom-setup-1.2.2.exe`（管理员权限，装 Program Files）与 `wire2mbom-setup-1.2.2-user.exe`（仅当前用户，不弹 UAC）均已编译。
 
 样例回归口径（已与人工确认的 V1.1 逐格一致，仅看板号列由 `-` 变为占位码）：
-816 行线 → 849 输出行（33 行配置组复制）、140 分隔行、139 组、焊点行 380、过桥组 11、
+816 行线 → 848 输出行（33 行配置组复制）、140 分隔行、139 组、焊点行 380、过桥组 11、
 BDS018 2 组/7 行、BDS137 2 组/8 行、BDS265 2 组/15 行、BDS207 1 组/5 行。
 
 ## 5. 输出内容

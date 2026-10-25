@@ -93,7 +93,8 @@ class KanbanCoder:
     def assign(self, rows: list[dict]) -> list[Issue]:
         grouped = grouped_categories(self.rules)
         by_group: dict[tuple, list[dict]] = collections.defaultdict(list)
-        by_pattern: dict[str, str] = {}
+        # 看板 4：业务明确“不用考虑”，保留列位但不再生成
+
         by_code: dict[str, str] = {}
         for r in rows:
             g = group_key(r, self.rules)
@@ -103,9 +104,6 @@ class KanbanCoder:
             if code not in by_code:
                 by_code[code] = self._code("1", code)
             r["看板号1"] = by_code[code]
-            pat = str(r.get("_grp_pat") or r.get("_pat") or "")
-            if pat:
-                by_pattern.setdefault(pat, self._code("4", pat))
 
         for g, rs in by_group.items():
             cat = category(rs[0].get("材料名称", ""), self.rules)
@@ -114,8 +112,7 @@ class KanbanCoder:
             for r in rs:
                 r["看板号2"] = level2
                 r["看板号3"] = level3
-                pat = str(r.get("_grp_pat") or r.get("_pat") or "")
-                r["看板号4"] = by_pattern.get(pat, NULL) if cat in grouped else NULL
+                r["看板号4"] = NULL
 
         # 单线/双绞线：只有看板1，其余留 '-'
         for r in rows:
@@ -128,11 +125,11 @@ class KanbanCoder:
         if self.placeholder_used:
             issues.append(Issue(
                 level="warn", code="KANBAN_PLACEHOLDER",
-                message="看板号地址系统数据未提供：看板号 1~4 已生成占位码（%s），不可直接投产"
+                message="看板号地址系统数据未提供：看板号 1~3 已生成占位码（%s），不可直接投产"
                         % self.pattern,
                 field="看板号"))
         if self.kanban.get("address_data_present"):
-            missing = [lv for lv in ("1", "2", "3", "4")
+            missing = [lv for lv in ("1", "2", "3")
                        if any(v == NULL for v in self.levels[lv].values())]
             if missing:
                 issues.append(Issue(

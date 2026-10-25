@@ -62,8 +62,8 @@ def test_read_source(parsed):
 # ---------------- 转换/分组
 def test_counts(parsed):
     _meta, _variants, _records, rows, stats = parsed
-    assert len(rows) == 849
-    assert stats["焊点行数"] == 380
+    assert len(rows) == 848
+    assert stats["焊点行数"] == 379
     assert stats["过桥行数"] == 11
     assert stats["组数"]["压接线"] == 72
     assert stats["组数"]["双绞压接线"] == 50
@@ -97,7 +97,7 @@ def test_weld_config_groups(parsed):
     assert len(b265) == 2 and sum(len(v) for v in b265.values()) == 15
 
     b207 = segs_of("BDS207")
-    assert len(b207) == 1 and sum(len(v) for v in b207.values()) == 5
+    assert len(b207) == 1 and sum(len(v) for v in b207.values()) == 4
 
 
 def test_bridge_groups(parsed):
@@ -175,7 +175,7 @@ def test_export(result, tmp_path):
             n_sep += 1
         else:
             n_data += 1
-    assert n_data == 849
+    assert n_data == 848
     assert n_sep == 140
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65

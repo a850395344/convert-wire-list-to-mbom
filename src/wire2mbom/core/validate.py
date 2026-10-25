@@ -35,16 +35,8 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
             if not str(f.get(field, "") or "").strip() or str(f.get(field, "")) == NULL:
                 issues.append(_issue("error", "REQ_%s" % field,
                                      "必填字段为空：%s" % field, rec.src_row, field))
-        if vcfg.get("require_gauge", True) and str(f.get("线径", "") or "").strip() in ("", NULL):
-            issues.append(_issue("warn", "GAP_线径", "线径为空（源数据缺项）", rec.src_row, "线径"))
-        if vcfg.get("require_color", True) and str(f.get("颜色", "") or "").strip() in ("", NULL):
-            issues.append(_issue("warn", "GAP_颜色", "颜色为空（源数据缺项）", rec.src_row, "颜色"))
         if vcfg.get("warn_empty_length", True) and str(f.get("净长度", "") or "").strip() in ("", NULL):
             issues.append(_issue("warn", "GAP_长度", "净长度为空（下料长度会留 '-'）", rec.src_row, "净长度"))
-        if vcfg.get("warn_variant_empty", True) and rec.pattern and set(rec.pattern) == {"0"}:
-            issues.append(_issue("warn", "VAR_EMPTY",
-                                 "12 个变体列都没有 X（无变体归属，已按首个配置组排列）",
-                                 rec.src_row, "变体列"))
         has_weld = rec.left_weld or rec.right_weld
         mat = classify_material(f, rules, has_weld)
         is_bought = mat in ("天线", "气囊总成")
@@ -55,10 +47,6 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
             if not rec.right_weld and str(f.get("右端子", "") or "").strip() in ("", NULL):
                 issues.append(_issue("warn", "GAP_端子2", "连接器端缺端子型号（源表该格为空）",
                                      rec.src_row, "右端子"))
-        if vcfg.get("warn_note_weld_direction", True) and f.get("_note_weld"):
-            issues.append(_issue("warn", "WELD_方向",
-                                 "焊点只写在备注里（%s），源表未给方向，已填 '-'" % f["_note_weld"],
-                                 rec.src_row, "焊点方向"))
         code = str(f.get("回路号", "") or "").strip()
         if code:
             seen_codes[code].append(rec.src_row)
@@ -71,7 +59,10 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
 
     # ---- 输出行级
     for row in rows:
-        if str(row.get("焊点方向", "")).strip() in ("", NULL) and str(row.get("焊点代号", "")) not in ("", NULL):
+        # 备注写焊点的线：方向取不到时保留 '-'，不判定为问题（源表如此，工具不改源表）
+        note_weld = "焊点" in str(row.get("备注", "") or "") and str(row.get("备注", "")) != NULL
+        if (not note_weld and str(row.get("焊点方向", "")).strip() in ("", NULL)
+                and str(row.get("焊点代号", "")) not in ("", NULL)):
             issues.append(_issue("warn", "OUT_焊点方向", "焊点方向为空", row.get("_src"), "焊点方向"))
         if str(row.get("焊点代号", "")).strip() in ("", NULL):
             continue

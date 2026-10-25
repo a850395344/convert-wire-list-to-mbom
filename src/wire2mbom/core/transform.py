@@ -36,7 +36,11 @@ def weld_of(rec: WireRecord, rules: dict) -> tuple[str, str]:
         return sep.join(codes), sep.join(dirs)
     code = rec.fields.get("_note_weld") or note_weld_code(rec.get("备注"), rules)
     if code:
-        return code, NULL
+        # 备注焊点的方向：孔位里若给了 R/L 就取；源表没给就保留 '-'，不臆造
+        sides = [str(rec.fields.get(k, "") or "").strip().upper()
+                 for k in ("左孔位", "右孔位")]
+        dirs = [s for s in sides if s in ("R", "L")]
+        return code, ("&".join(dirs) if dirs else NULL)
     return NULL, NULL
 
 
@@ -191,6 +195,9 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
     out: list[dict] = []
     for rec in records:
         f = rec.fields
+        # 配置列 12 个都没有 X = 不选：不生成 MBOM 行（源表保持原样，不由工具补数据）
+        if rec.pattern and set(rec.pattern) == {"0"}:
+            continue
         has_weld = rec.left_weld or rec.right_weld
         mat = classify_material(f, rules, has_weld)
         tw = str(f.get("绞合线", "") or "")

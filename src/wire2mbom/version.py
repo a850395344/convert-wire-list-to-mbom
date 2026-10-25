@@ -3,4 +3,4 @@
 
 APP_NAME = "wire2mbom"
 APP_TITLE = "线表转 MBOM"
-__version__ = "1.2.2"
+__version__ = "1.2.3"

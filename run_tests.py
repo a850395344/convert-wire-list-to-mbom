@@ -54,8 +54,8 @@ def main() -> int:
 
     # ---- 转换
     rows, stats = build_rows(meta, variants, records, rules)
-    check("输出 849 行", len(rows) == 849, str(len(rows)))
-    check("焊点行 380 / 过桥 11", stats["焊点行数"] == 380 and stats["过桥行数"] == 11,
+    check("输出 848 行（配置列全空=不选，不生成）", len(rows) == 848, str(len(rows)))
+    check("焊点行 379 / 过桥 11", stats["焊点行数"] == 379 and stats["过桥行数"] == 11,
           "%s/%s" % (stats["焊点行数"], stats["过桥行数"]))
     check("总组数 139", stats["总组数"] == 139, str(stats["总组数"]))
     check("组数分布", stats["组数"].get("压接线") == 72 and stats["组数"].get("双绞压接线") == 50,
@@ -69,7 +69,7 @@ def main() -> int:
                 d.setdefault(group_key(row, rules), []).append(row)
         return d
 
-    for weld, ng, nr in (("BDS018", 2, 7), ("BDS137", 2, 8), ("BDS265", 2, 15), ("BDS207", 1, 5)):
+    for weld, ng, nr in (("BDS018", 2, 7), ("BDS137", 2, 8), ("BDS265", 2, 15), ("BDS207", 1, 4)):
         ss = segs_of(weld)
         ok = len(ss) == ng and sum(len(v) for v in ss.values()) == nr
         check("%s = %d 组 / %d 行" % (weld, ng, nr), ok,
@@ -128,7 +128,7 @@ def main() -> int:
     if True:
         p = Pipeline()
         result = p.run(SRC, td / "pipeline.xlsx")
-        check("流水线成功", result.ok and len(result.rows) == 849,
+        check("流水线成功", result.ok and len(result.rows) == 848,
               str([i.message for i in result.errors]))
         check("输出文件存在", bool(result.output_path) and Path(result.output_path).exists())
         check("校验含警告（源数据缺项/看板占位）", len(result.warnings) > 0, str(len(result.warnings)))
