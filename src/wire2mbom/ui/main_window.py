@@ -847,10 +847,11 @@ class MainWindow(QMainWindow):
         if not path:
             self.raise_()
             self.activateWindow()
+            # 和「上传点位表」保持同一套原生文件选择窗口；
+            # 非原生 QFileDialog 在 Windows 上又小又旧，已弃用。
             path, _ = QFileDialog.getOpenFileName(
-                self, "选择线表 Excel", str(Path.home()),
-                "Excel 文件 (*.xls *.xlsx *.xlsm);;所有文件 (*.*)",
-                options=QFileDialog.Option.DontUseNativeDialog)
+                self, "选择线表文件", str(Path.home()),
+                "Excel 文件 (*.xls *.xlsx *.xlsm);;所有文件 (*.*)")
         if not path:
             return
         self.src_path = path
