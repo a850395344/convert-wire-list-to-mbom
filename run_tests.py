@@ -57,8 +57,8 @@ def main() -> int:
     check("输出 848 行（配置列全空=不选，不生成）", len(rows) == 862, str(len(rows)))
     check("焊点行 379 / 过桥 11", stats["焊点行数"] == 393 and stats["过桥行数"] == 13,
           "%s/%s" % (stats["焊点行数"], stats["过桥行数"]))
-    check("总组数 103", stats["总组数"] == 103, str(stats["总组数"]))
-    check("组数分布", stats["组数"].get("压接线") == 70 and stats["组数"].get("双绞压接线") == 17,
+    check("总组数 101", stats["总组数"] == 101, str(stats["总组数"]))
+    check("组数分布", stats["组数"].get("压接线") == 68 and stats["组数"].get("双绞压接线") == 17,
           str(stats["组数"]))
 
     # ---- 分组细节

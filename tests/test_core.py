@@ -65,9 +65,9 @@ def test_counts(parsed):
     assert len(rows) == 862          # 大组 × 不同配置集合，按配置组复制
     assert stats["焊点行数"] == 393
     assert stats["过桥行数"] == 13
-    assert stats["组数"]["压接线"] == 70
+    assert stats["组数"]["压接线"] == 68
     assert stats["组数"]["双绞压接线"] == 17
-    assert stats["总组数"] == 103
+    assert stats["总组数"] == 101
 
 
 def test_weld_config_groups(parsed):
@@ -198,7 +198,7 @@ def test_export(result, tmp_path):
         else:
             n_data += 1
     assert n_data == 862
-    assert n_sep == 104
+    assert n_sep == 102
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65
 
@@ -254,7 +254,7 @@ def test_ground_grouping_with_points():
     rows, stats = build_rows(meta, variants, records, rules_,
                              PointsTable(ground={x: {} for x in ground}))
     assert len(rows) == 863
-    assert stats["总组数"] == 109
+    assert stats["总组数"] == 107
     ground_rows = [r for r in rows if r.get("_ground_group")]
     assert ground_rows
     # GB01-1 与 GB01-2 精确分开
@@ -315,4 +315,20 @@ def test_shield_press_merge(parsed):
         hit = [r for r in rows if r["图纸号"] == code]
         assert hit
         assert group_key(hit[0], rules_) in shield_keys
+
+def test_twin_press_merge(parsed):
+    """单线/压接线可以和双绞线在同一个压接点合并：BDS904/905。"""
+    rows = parsed[3]
+    rules_ = loader.load_rules()
+    hit = [r for r in rows if r["图纸号"] in
+           ("LD109", "LD110", "LD111", "LD112", "LD120", "LD121", "LD122",
+            "LD123", "LD109A", "LD120A")]
+    assert len(hit) == 10
+    keys = {group_key(r, rules_) for r in hit}
+    assert len(keys) == 1
+    key = next(iter(keys))
+    assert key[0] == "双绞压接线"
+    # 双绞线不能被单独甩到最后
+    assert any(r["材料名称"].startswith("双绞压接线") for r in hit)
+    assert any(r["材料名称"] == "压接线" for r in hit)
 

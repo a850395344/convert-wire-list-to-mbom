@@ -305,12 +305,44 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
     # 行级：按大组 × 配置集合输出（允许重复）
     non_twin = [r for r in rows if category(r["材料名称"], rules) != "双绞压接线"]
     twin_rows = [r for r in rows if category(r["材料名称"], rules) == "双绞压接线"]
-    for uid, r in enumerate(twin_rows):
+
+    # 双绞压接点上的单线/压接线：和双绞线一起压接，补进同一个大组。
+    # 例：BDS904 / BDS905 上的 LD109-112 / LD120-123，必须和 TW3504 同组。
+    twin_press: dict[int, set[str]] = collections.defaultdict(set)
+    for r in twin_rows:
+        cid = src_comp.get(r.get("_src"))
+        if cid is None:
+            continue
+        for part in str(r.get("焊点代号") or "").split("&"):
+            part = part.strip().upper()
+            if part and part != NULL:
+                twin_press[cid].add(part)
+    assigned: dict[int, list[dict]] = collections.defaultdict(list)
+    keep_non_twin: list[dict] = []
+    for r in non_twin:
+        codes = {p.strip().upper() for p in str(r.get("焊点代号") or "").split("&")
+                 if p.strip() and p.strip() != NULL}
+        hit = None
+        for cid, pset in twin_press.items():
+            if codes & pset:
+                hit = cid
+                break
+        if hit is None:
+            keep_non_twin.append(r)
+        else:
+            assigned[hit].append(r)
+    non_twin = keep_non_twin
+
+    all_group_rows = list(twin_rows)
+    for rs in assigned.values():
+        all_group_rows.extend(rs)
+    for uid, r in enumerate(all_group_rows):
         r["_row_uid"] = uid
     new_rows = []
     seen_src = set()
     for cid, groups in comp_groups.items():
         crows = [r for r in twin_rows if src_comp.get(r.get("_src")) == cid]
+        crows += assigned.get(cid, [])
         for gi, (cfg_idx, _sig) in enumerate(groups):
             for r in crows:
                 pat = str(r.get("_pat") or "")
@@ -340,8 +372,9 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
         cat0 = category(r["材料名称"], rules)
         if r.get("_grp_key"):
             g = r["_grp_key"]
-            return (order.get(cat0, 99), 0, g, str(r.get("材料名称") or ""),
-                    str(r.get("焊点代号") or ""), r["_src"])
+            gcat = str(g[0])
+            return (order.get(gcat, order.get(cat0, 99)), 0, g,
+                    str(r.get("材料名称") or ""), str(r.get("焊点代号") or ""), r["_src"])
         # 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
         if r.get("_shield_mc") or cat0 == "屏蔽层引线":
             g = group_key(r, rules)

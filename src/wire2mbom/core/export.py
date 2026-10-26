@@ -58,8 +58,8 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
     date_col = int(sep_cfg.get("date_column", 4))
     sep_fill = str(sep_cfg.get("fill", NULL))
     for row in result.rows:
-        cat = category(row["材料名称"], rules)
         grp = group_key(row, rules)
+        cat = str(grp[0]) if grp is not None else category(row["材料名称"], rules)
         new_section = prev_cat is not None and cat != prev_cat
         new_group = grp is not None and prev_grp is not None and grp != prev_grp
         if new_section or new_group:
