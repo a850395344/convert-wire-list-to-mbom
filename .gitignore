@@ -36,3 +36,6 @@ wire2mbom_nosplash.spec
 # Office 临时锁文件
 ~\$*
 
+# ---- 本地开发/接手文档（只在工作区，不上传 Gitee）
+AI_HANDOVER.md
+PROJECT_MAP.md
