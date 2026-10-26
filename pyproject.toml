@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wire2mbom"
-version = "1.3.10"
+version = "1.3.11"
 description = "线束行业：线表（回路表）转 MBOM 的 Windows 单机工具"
 requires-python = ">=3.10"
 dependencies = [

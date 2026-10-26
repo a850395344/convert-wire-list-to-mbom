@@ -229,12 +229,55 @@ def test_points_template_and_override(tmp_path):
     assert all(x not in ("-", "", None) for x in l3_b18)   # 点位表指定 3
     assert l3_b137 == {"-"}                                # 点位表指定 2 → 不生成 3
 
-def test_source_gaps_aligned(result):
-    """源数据缺项与校验口径一致：搭铁/压接端、线径颜色空不再计入。"""
+def test_source_gaps_aligned(tmp_path):
+    """点位表给了搭铁编号时，搭铁端空端子不计缺项；口径必须与校验一致。"""
+    from wire2mbom.core.points import PointsTable
+    ground = ["GB01-1", "GB01-2", "GB03", "GB04", "GB05", "GB061", "GB062",
+              "GB07", "GB08", "GB08-A", "GB09", "GB10", "GB11_A", "GB11_B",
+              "GB12", "GB131", "GB132", "GB14"]
+    result = Pipeline(points=PointsTable(ground={x: {} for x in ground})).run(SRC)
     gaps = result.stats.get("source_gaps") or []
     assert len(gaps) == 1, gaps
     assert gaps[0]["缺失字段"] == "客户号"
     assert all(g["缺失字段"] not in ("端子1", "端子2", "规格", "颜色") for g in gaps)
+
+
+def test_ground_grouping_with_points():
+    """搭铁：只认点位表；从搭铁点补齐压接点，再按配置拆分。"""
+    from wire2mbom.core.points import PointsTable
+    rules_ = loader.load_rules()
+    template_ = loader.load_template()
+    meta, variants, records = WireListReader(template_, rules_).read(SRC)
+    ground = ["GB01-1", "GB01-2", "GB03", "GB04", "GB05", "GB061", "GB062",
+              "GB07", "GB08", "GB08-A", "GB09", "GB10", "GB11_A", "GB11_B",
+              "GB12", "GB131", "GB132", "GB14"]
+    rows, stats = build_rows(meta, variants, records, rules_,
+                             PointsTable(ground={x: {} for x in ground}))
+    assert len(rows) == 863
+    assert stats["总组数"] == 111
+    ground_rows = [r for r in rows if r.get("_ground_group")]
+    assert ground_rows
+    # GB01-1 与 GB01-2 精确分开
+    labels = {r["焊点代号"] for r in ground_rows}
+    assert "GB01-1" in labels and "GB01-2" in labels
+    # GB08 / GB08-A 通过共同压接点进入同一大组
+    g08 = [r for r in ground_rows if "GB08" in str(r["焊点代号"]) and "GB08-A" in str(r["焊点代号"])]
+    assert g08 and {r["_ground_group"] for r in g08}
+    # GB10 大组补进了 BDS240 名下的线
+    g10 = [r for r in ground_rows if r["焊点代号"] == "GB10"]
+    assert len(g10) >= 6
+    assert any("BDS240" in str(r.get("备注") or "") for r in g10)
+    # 全 0 配置行不参与
+    assert 287 not in {r.get("_src") for r in rows}
+
+
+def test_no_prefix_fallback():
+    """没上传点位表时，不靠 GB 前缀识别搭铁。"""
+    rules_ = loader.load_rules()
+    template_ = loader.load_template()
+    meta, variants, records = WireListReader(template_, rules_).read(SRC)
+    rows, _stats = build_rows(meta, variants, records, rules_, None)
+    assert not any(r.get("_ground_group") for r in rows)
 
 
 def test_group_kanban_consistency(parsed):

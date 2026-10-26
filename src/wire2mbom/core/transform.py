@@ -17,6 +17,7 @@ from .models import WireRecord
 from .rules import (cfg_text, classify_material, color_cn, gauge_txt, is_rl,
                     category, cfg_weight, grouped_categories, pat_sub,
                     weld_categories, note_weld_code)
+from .ground import apply_ground_grouping
 
 NULL = "-"
 
@@ -398,6 +399,7 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
 
     out = expand_weld_rows(out, rules)
     out = apply_config_grouping(out, records, variants, rules)
+    out = apply_ground_grouping(out, records, variants, rules, points)
     out = sort_rows(out, rules)
     stats = compute_stats(out, rules)
     return out, stats

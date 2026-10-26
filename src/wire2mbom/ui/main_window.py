@@ -433,10 +433,10 @@ class MainWindow(QMainWindow):
         pr.setContentsMargins(22, 12, 22, 14)
         pr.setSpacing(8)
         pr.addWidget(icon_label("pin", TOKENS.primary, 17, points_row))
-        pl = QLabel("点位表（可选）", points_row)
+        pl = QLabel("点位表（搭铁分组需要）", points_row)
         pl.setStyleSheet("font-size:%dpx;font-weight:600;" % TOKENS.fs_small)
         pr.addWidget(pl)
-        self.lbl_points = ElidedLabel("未上传 · 压接线/搭铁点位可由点位表识别", points_row)
+        self.lbl_points = ElidedLabel("未上传 · 上传后才能识别搭铁并参与分组", points_row)
         self.lbl_points.setObjectName("CardHint")
         pr.addWidget(self.lbl_points, 1)
         self.btn_points_tpl = QPushButton("下载模板", points_row)
@@ -936,7 +936,7 @@ class MainWindow(QMainWindow):
         try:
             table = load_points(path)
         except PointsError as e:
-            self.lbl_points.set_full_text("未上传 · 压接线/搭铁点位可由点位表识别")
+            self.lbl_points.set_full_text("未上传 · 上传后才能识别搭铁并参与分组")
             self.lbl_status_text.setText("点位表读取失败：%s" % str(e).splitlines()[0])
             log.warning("点位表读取失败：%s", e)
             box = QMessageBox(self)
@@ -962,7 +962,7 @@ class MainWindow(QMainWindow):
 
     def clear_points(self) -> None:
         self.points_path = ""
-        self.lbl_points.set_full_text("未上传 · 压接线/搭铁点位可由点位表识别")
+        self.lbl_points.set_full_text("未上传 · 上传后才能识别搭铁并参与分组")
         self.lbl_points.setToolTip("")
         self.btn_points_clear.hide()
         try:

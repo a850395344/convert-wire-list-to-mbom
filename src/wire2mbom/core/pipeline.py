@@ -103,13 +103,12 @@ def _source_gaps(rows: list[dict], rules: dict, points=None) -> list[dict]:
     """源表缺项统计；口径与校验一致（搭铁端/压接端不算缺端子，线径/颜色空属正常）。"""
     gaps: list[dict] = []
     vcfg = rules.get("validation", {})
-    ground_marks = [str(x).upper() for x in (vcfg.get("ground_marks") or ["GB"])]
-    ground_codes = set(points.ground_codes) if points else set()
-    weld_codes = set(points.weld_codes) if points else set()
+    ground_codes = {str(x).upper() for x in points.ground_codes} if points else set()
+    weld_codes = {str(x).upper() for x in points.weld_codes} if points else set()
 
     def is_ground(label: str) -> bool:
         lab = str(label or "").strip().upper()
-        return bool(lab) and (lab in ground_codes or any(lab.startswith(m) for m in ground_marks))
+        return bool(lab) and lab in ground_codes
 
     def is_point_weld(label: str) -> bool:
         lab = str(label or "").strip().upper()

@@ -253,7 +253,10 @@
     "屏蔽层引线",
     "天线",
     "气囊总成",
-    "铝线"
+    "铝线",
+    "搭铁单线",
+    "压接搭铁线",
+    "并头搭铁线"
   ],
   "continuous_categories": [
     "单线",
@@ -290,9 +293,6 @@
     "warn_note_weld_direction": true,
     "warn_variant_empty": true,
     "warn_connector_terminal_empty": true,
-    "ground_marks": [
-      "GB"
-    ],
     "ground_comment": "标号以这些前缀开头的端点是搭铁点（如 GB10/GB04），搭铁端不需要端子型号，端为空不告警"
   },
   "kanban": {
@@ -478,5 +478,18 @@
     "并头搭铁线",
     "单线",
     "压接线"
-  ]
+  ],
+  "ground_grouping": {
+    "enabled": true,
+    "scope_categories": [
+      "单线",
+      "压接线"
+    ],
+    "material_categories": [
+      "搭铁单线",
+      "压接搭铁线",
+      "并头搭铁线"
+    ],
+    "comment": "搭铁编号只认用户上传的点位表；从搭铁点出发补齐相连压接点及其线，直到没有新的，再按配置组拆分。不做 GB 前缀兜底。"
+  }
 }

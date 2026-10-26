@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""点位表：压接线点位 + 搭铁线点位（用户上传，可选）。
+"""点位表：压接线点位 + 搭铁线点位（用户上传；搭铁分组必传）。
 
 作用：
-1. 识别压接点（焊点）与搭铁点，不依赖源表是否标了 R/L；
+1. 识别压接点（焊点）与搭铁点：搭铁点只认点位表，不按编号前缀兜底；
 2. 给备注焊点线提供方向（R/L/R&L）；
 3. 给压接点指定看板级别（2/3），优先于“线径≥2.5/含双绞屏蔽”的自动判据；
-4. 没上传点位表时，完全退回现有自动识别逻辑。
+4. 没上传点位表时，不识别搭铁，也不做 GB 前缀兜底。
 
 点位表模板由本模块生成（write_template），字段容错（别名/大小写/空格）。
 """
@@ -120,6 +120,8 @@ def load_points(path: str | os.PathLike) -> PointsTable:
         elif "压接" in name or "焊点" in name:
             target, aliases = table.weld, _WELD_ALIASES
         else:
+            if "说明" in name or "填写" in name:
+                continue
             # 单表模式：有“类型”列则按类型分
             rows = _sheet_rows(ws)
             if not rows:
@@ -127,33 +129,10 @@ def load_points(path: str | os.PathLike) -> PointsTable:
             first = rows[0]
             type_key = next((k for k in first if "类型" in k), "")
             if not type_key:
-                # 没类型列：按编号前缀推断，GB 等搭铁标识→搭铁点，其余→压接点
-                try:
-                    from ..config import loader as _loader
-
-                    marks = [str(x).upper() for x in
-                             ((_loader.load_rules().get("validation") or {}).get("ground_marks") or ["GB"])]
-                except Exception:
-                    marks = ["GB"]
-                for row in rows:
-                    code = _pick(row, _WELD_ALIASES["code"])
-                    if not code:
-                        continue
-                    code = code.upper()
-                    if any(code.startswith(m) for m in marks):
-                        table.ground[code] = {"name": _pick(row, _GROUND_ALIASES["name"]),
-                                              "gauge": _pick(row, _GROUND_ALIASES["gauge"]),
-                                              "note": _pick(row, _GROUND_ALIASES["note"])}
-                    else:
-                        d = _pick(row, _WELD_ALIASES["dir"]).upper()
-                        table.weld[code] = {
-                            "name": _pick(row, _WELD_ALIASES["name"]),
-                            "dir": _DIR_MAP.get(d, d),
-                            "level": _norm(row.get(next((k for k in first if "看板" in k or "级别" in k), ""), "")),
-                            "note": _pick(row, _WELD_ALIASES["note"]),
-                        }
-                found_sheet = True
-                continue
+                raise PointsError(
+                    "点位表的这个页签无法区分压接点/搭铁点：请使用「下载模板」里的"
+                    "「压接线点位 / 搭铁线点位」两个页签，或增加『类型』列。"
+                    "程序不再按编号前缀猜搭铁。")
             for row in rows:
                 code = _pick(row, _WELD_ALIASES["code"])
                 if not code:

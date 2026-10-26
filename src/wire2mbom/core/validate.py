@@ -40,16 +40,13 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
         has_weld = rec.left_weld or rec.right_weld
         mat = classify_material(f, rules, has_weld)
         is_bought = mat in ("天线", "气囊总成")
-        ground_marks = [str(x).upper() for x in (vcfg.get("ground_marks") or ["GB"])]
-        ground_codes = set(points.ground_codes) if points else set()
-        weld_codes = set(points.weld_codes) if points else set()
+        ground_codes = {str(x).upper() for x in points.ground_codes} if points else set()
+        weld_codes = {str(x).upper() for x in points.weld_codes} if points else set()
 
         def _is_ground(label_field: str) -> bool:
-            """搭铁点（点位表给的编号，或 GB 等前缀）：搭铁端不需要端子型号。"""
+            """搭铁点只能由用户上传的点位表识别；不做前缀兜底。"""
             lab = str(f.get(label_field, "") or "").strip().upper()
-            if not lab:
-                return False
-            return lab in ground_codes or any(lab.startswith(m) for m in ground_marks)
+            return bool(lab) and lab in ground_codes
 
         def _is_point_weld(label_field: str) -> bool:
             """点位表识别出的压接端：同样不需要端子型号。"""
@@ -79,7 +76,8 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
     for row in rows:
         # 备注写焊点的线：方向取不到时保留 '-'，不判定为问题（源表如此，工具不改源表）
         note_weld = "焊点" in str(row.get("备注", "") or "") and str(row.get("备注", "")) != NULL
-        if (not note_weld and str(row.get("焊点方向", "")).strip() in ("", NULL)
+        if (not row.get("_ground_group") and not note_weld
+                and str(row.get("焊点方向", "")).strip() in ("", NULL)
                 and str(row.get("焊点代号", "")) not in ("", NULL)):
             issues.append(_issue("warn", "OUT_焊点方向", "焊点方向为空", row.get("_src"), "焊点方向"))
         if str(row.get("焊点代号", "")).strip() in ("", NULL):
