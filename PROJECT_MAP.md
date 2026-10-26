@@ -1,7 +1,8 @@
 # PROJECT_MAP.md
 
 > 给后续接手的 AI / 开发者的项目地图。
-> 当前版本：**v1.3.14**；发布状态：Gitee Release `v1.3.14`。
+> 当前版本：**v1.3.15**；发布状态：Gitee Release `v1.3.15`。
+开源协议：**GPL-3.0-only**（见 `LICENSE` / `COPYING` / `NOTICE`）。
 > 项目形态：Windows 单机桌面应用（Python 3.12 + PySide6 + openpyxl/xlrd + SQLite + PyInstaller）。
 
 ---
@@ -102,7 +103,8 @@ python run_gui.py               # 开发模式启动
 | `run_tests.py` | 23 项集成回归（业务口径 + 导出） |
 | `pyproject.toml` | Python 项目元数据、版本 |
 | `requirements.txt` | 运行依赖 |
-| `LICENSE` | 许可证 |
+| `LICENSE` / `COPYING` | GNU GPL v3.0 only 官方全文 |
+| `NOTICE` | 版权、许可证与源码地址声明 |
 | `启动_线表转MBOM.bat` | 把 exe 复制到 `%LOCALAPPDATA%\wire2mbom` 后启动 |
 | `.gitignore` | 忽略 `out/ build/ dist/ userdata/ config/updater.local.json` 等 |
 
@@ -291,6 +293,7 @@ C:\wire2mbom\wire2mbom.exe
 
 ## 10. 发布记录
 
+- v1.3.15：GPL-3.0-only 开源许可；无业务逻辑变更
 - v1.3.14：双绞压接点补齐（BDS904/905 + TW3504）；基线 862/101/102；
 - v1.3.13：屏蔽层引线与延伸压接线连续排列；
 - v1.3.12：屏蔽层引线压接线并入屏蔽组；

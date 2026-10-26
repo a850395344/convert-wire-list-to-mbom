@@ -1,6 +1,6 @@
 ﻿#define MyAppName "线表转 MBOM"
 #define MyAppNameEn "wire2mbom"
-#define MyAppVersion "1.3.7"
+#define MyAppVersion "1.3.15"
 #define MyAppPublisher "Wire2MBOM"
 #define MyAppExeName "wire2mbom.exe"
 
@@ -8,6 +8,7 @@
 AppId={{A7F3C2D1-9B4E-4C8A-8F61-2D5E7B9A0C34}
 AppName=线表转 MBOM
 AppVersion={#MyAppVersion}
+LicenseFile=..\..\LICENSE
 AppVerName={#MyAppName} {#MyAppVersion}（当前用户）
 AppPublisher=Wire2MBOM
 DefaultDirName={localappdata}\Programs\wire2mbom

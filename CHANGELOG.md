@@ -1,5 +1,19 @@
 # 更新日志（版本日志）
 
+## v1.3.15 — 2026-10-26
+
+### 开源许可证
+
+- 项目改为 **GNU General Public License v3.0 only（GPL-3.0-only）**；
+- 补全 `LICENSE` / `COPYING` 官方 GPLv3 全文与 `NOTICE` 版权声明；
+- `pyproject.toml` 增加 GPL-3.0-only、源码地址和 OSI 分类；
+- 安装器加入许可证页，发布 zip 包含 LICENSE / NOTICE / README。
+
+### 说明
+
+- 本版本无业务逻辑变更；
+- 回归：pytest 18 passed；run_tests 23/23；样例 862 行 / 101 组。
+
 ## v1.3.14 — 2026-10-26
 
 ### 双绞压接点补齐

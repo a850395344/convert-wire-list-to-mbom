@@ -7,7 +7,7 @@
 
 #define MyAppName "线表转 MBOM"
 #define MyAppNameEn "wire2mbom"
-#define MyAppVersion "1.3.7"
+#define MyAppVersion "1.3.15"
 #define MyAppPublisher "Wire2MBOM"
 #define MyAppExeName "wire2mbom.exe"
 
@@ -15,6 +15,7 @@
 AppId={{8C1D6B3A-5E0F-4A7C-9D2B-3F5A6C7D8E90}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+LicenseFile=..\..\LICENSE
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppNameEn}

@@ -259,4 +259,25 @@ powershell -ExecutionPolicy Bypass -File packaging\build_nuitka.ps1
 - **模板不匹配（找不到列）**：检查模板 `header_row` 和列名别名；程序会在表头附近 10 行自动找表头。
 - **导出文件被占用**：程序自动改名 `xxx_1.xlsx`，不会覆盖失败。
 - **界面卡顿**：转换在后台线程执行，进度条实时显示；大线表也只读一遍 Excel。
-- **转换结果和旧版不一致**：`python run_tests.py` 自检口径（849 行/140 分隔/139 组），逐格对比可用「来源追溯」页。
+- **转换结果和旧版不一致**：`python run_tests.py` 自检口径（862 行/101 组/102 分隔），逐格对比可用「来源追溯」页。
+
+
+## 14. 开源许可证
+
+本项目采用 **GNU General Public License v3.0 only（GPL-3.0-only）** 开源。
+
+- 许可证全文：[LICENSE](LICENSE) / [COPYING](COPYING)
+- 版权与源码说明：[NOTICE](NOTICE)
+- 源码仓库：<https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom>
+
+Copyright (C) 2026 Dream
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 of the License.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+如果你分发修改后的 exe，请同时提供对应源码和 GPLv3 许可证文本。

@@ -1,3 +1,5 @@
+> 开源协议：GPL-3.0-only；许可证全文见根目录 `LICENSE` / `COPYING`。
+
 > 接手先读 `PROJECT_MAP.md`；本文件保留历史实现记录。
 
 # AI 接手文档（AI_HANDOVER.md）

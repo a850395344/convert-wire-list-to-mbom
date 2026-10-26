@@ -4,9 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wire2mbom"
-version = "1.3.14"
+version = "1.3.15"
 description = "线束行业：线表（回路表）转 MBOM 的 Windows 单机工具"
+readme = "README.md"
+license = { text = "GPL-3.0-only" }
 requires-python = ">=3.10"
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+]
 dependencies = [
     "openpyxl>=3.1",
     "xlrd>=2.0.1",
@@ -16,6 +23,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pyinstaller>=6.6"]
+
+[project.urls]
+Homepage = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
+Source = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
+Issues = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/issues"
 
 [project.scripts]
 wire2mbom = "wire2mbom.cli:main"
