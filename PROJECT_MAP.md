@@ -1,7 +1,7 @@
 # PROJECT_MAP.md
 
 > 给后续接手的 AI / 开发者的项目地图。
-> 当前版本：**v1.3.15**；发布状态：Gitee Release `v1.3.15`。
+> 当前版本：**v1.3.15**；发布状态：已发布 Gitee Release `v1.3.15`（GPL-3.0-only）。
 开源协议：**GPL-3.0-only**（见 `LICENSE` / `COPYING` / `NOTICE`）。
 > 项目形态：Windows 单机桌面应用（Python 3.12 + PySide6 + openpyxl/xlrd + SQLite + PyInstaller）。
 
