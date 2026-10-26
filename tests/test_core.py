@@ -198,7 +198,7 @@ def test_export(result, tmp_path):
         else:
             n_data += 1
     assert n_data == 862
-    assert n_sep == 106
+    assert n_sep == 104
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65
 

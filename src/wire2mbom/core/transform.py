@@ -206,7 +206,7 @@ def group_key(row: dict, rules: dict) -> tuple | None:
     # 屏蔽线/屏蔽层引线先按 MC 强制归组：屏蔽层过桥线也必须和同 MC 的屏蔽线合并，
     # 不能因为焊点代号含 & 就单独成组。
     if cat in ("屏蔽线", "屏蔽层引线"):
-        return (cat, row.get("_tw") or row.get("备注") or NULL)
+        return (cat, row.get("_shield_mc") or row.get("_tw") or row.get("备注") or NULL)
     w = str(row.get("焊点代号", "") or "")
     if cat in weld_categories(rules) and w not in ("", NULL):
         if row.get("_bridge"):
@@ -342,6 +342,10 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
             g = r["_grp_key"]
             return (order.get(cat0, 99), 0, g, str(r.get("材料名称") or ""),
                     str(r.get("焊点代号") or ""), r["_src"])
+        # 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
+        if r.get("_shield_mc") or cat0 == "屏蔽层引线":
+            g = group_key(r, rules)
+            return (order.get("屏蔽层引线", 99), 0, g, str(r.get("_src", "")))
         w = str(r.get("焊点代号", "") or "")
         if cat0 in weld_cats and w not in ("", NULL):
             gp = str(r.get("_grp_pat") or r["_pat"])
@@ -431,6 +435,8 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
             "_right": rec.right_weld,
             "_variants": ["X" if ch == "1" else NULL for ch in rec.pattern],
         }
+        if shield_mc and category(mat, rules) not in ("屏蔽线", "屏蔽层引线"):
+            row["材料名称"] = "屏蔽层引线"
         out.append(row)
 
     out = expand_weld_rows(out, rules)
