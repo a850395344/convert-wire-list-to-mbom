@@ -31,6 +31,6 @@ python demo/ground_closure_mbom_demo.py --points docs/demo/搭铁Demo_点位表.
 
 ## 回归
 
-- 未上传点位表：862 行 / 105 组；
-- 上传样例点位表：863 行 / 111 组，0 错误 / 1 警告；
-- `pytest 16 passed`，`run_tests 23/23`。
+- 未上传点位表：862 行 / 103 组；
+- 上传样例点位表：863 行 / 109 组，0 错误 / 1 警告；
+- `pytest 17 passed`，`run_tests 23/23`。

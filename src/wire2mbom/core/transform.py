@@ -167,6 +167,31 @@ def expand_weld_rows(rows: list[dict], rules: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 组键
+def _shield_press_map(records, rules: dict, points=None) -> dict[str, str]:
+    """屏蔽层引线连到的压接点 -> 屏蔽 MC。
+
+    屏蔽层引线像一座桥：它自己的焊点 BDS010&BDS012 两端，
+    对应的压接线也应并入同一个屏蔽组，而不是各按焊点单独成组。
+    """
+    out: dict[str, str] = {}
+    for rec in records:
+        f = rec.fields
+        mat = classify_material(f, rules, rec.left_weld or rec.right_weld)
+        if category(mat, rules) != "屏蔽层引线":
+            continue
+        mc = str(f.get("绞合线") or "").strip()
+        if not mc:
+            continue
+        code, _d = weld_of(rec, rules, points)
+        if code in ("", NULL):
+            continue
+        for part in str(code).split("&"):
+            part = part.strip().upper()
+            if part and part not in (NULL, ""):
+                out.setdefault(part, mc)
+    return out
+
+
 def group_key(row: dict, rules: dict) -> tuple | None:
     """组键：优先用双绞/过桥预分组结果。"""
     override = row.get("_grp_key")
@@ -175,6 +200,9 @@ def group_key(row: dict, rules: dict) -> tuple | None:
     cat = category(row["材料名称"], rules)
     if cat not in grouped_categories(rules):
         return None
+    # 屏蔽层引线连到的压接点：连同该压接点上的压接线一起并入屏蔽组
+    if cat not in ("屏蔽线", "屏蔽层引线") and row.get("_shield_mc"):
+        return ("屏蔽层引线", str(row["_shield_mc"]))
     # 屏蔽线/屏蔽层引线先按 MC 强制归组：屏蔽层过桥线也必须和同 MC 的屏蔽线合并，
     # 不能因为焊点代号含 & 就单独成组。
     if cat in ("屏蔽线", "屏蔽层引线"):
@@ -333,6 +361,7 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
 def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
                rules: dict, points=None) -> tuple[list[dict], dict]:
     out: list[dict] = []
+    shield_press = _shield_press_map(records, rules, points)
     for rec in records:
         f = rec.fields
         # 配置列 12 个都没有 X = 不选：不生成 MBOM 行（源表保持原样，不由工具补数据）
@@ -347,6 +376,12 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
         except ValueError:
             net_num = None
         weld, wdir = weld_of(rec, rules, points)
+        shield_mc = ""
+        for part in str(weld).split("&"):
+            part = part.strip().upper()
+            if part in shield_press:
+                shield_mc = shield_press[part]
+                break
 
         row = {
             "车型": meta.get("车型") or NULL,
@@ -388,6 +423,7 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
             "lose率": NULL,
             "备注": f.get("备注") or NULL,
             "_tw": tw,
+            "_shield_mc": shield_mc,
             "_src": rec.src_row,
             "_pat": rec.pattern,
             "_cfg": f.get("_cfg", ""),

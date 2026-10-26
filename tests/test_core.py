@@ -65,9 +65,9 @@ def test_counts(parsed):
     assert len(rows) == 862          # 大组 × 不同配置集合，按配置组复制
     assert stats["焊点行数"] == 393
     assert stats["过桥行数"] == 13
-    assert stats["组数"]["压接线"] == 72
+    assert stats["组数"]["压接线"] == 70
     assert stats["组数"]["双绞压接线"] == 17
-    assert stats["总组数"] == 105
+    assert stats["总组数"] == 103
 
 
 def test_weld_config_groups(parsed):
@@ -254,7 +254,7 @@ def test_ground_grouping_with_points():
     rows, stats = build_rows(meta, variants, records, rules_,
                              PointsTable(ground={x: {} for x in ground}))
     assert len(rows) == 863
-    assert stats["总组数"] == 111
+    assert stats["总组数"] == 109
     ground_rows = [r for r in rows if r.get("_ground_group")]
     assert ground_rows
     # GB01-1 与 GB01-2 精确分开
@@ -302,3 +302,17 @@ def test_deep_fill_defaults():
     user = {"a": 9, "b": {"c": 8}}
     merged = _deep_fill(default, user)
     assert merged == {"a": 9, "b": {"c": 8, "d": 3}, "lst": [1, 2]}
+
+def test_shield_press_merge(parsed):
+    """屏蔽层引线的压接点 BDS010/BDS012 上的压接线要并回屏蔽组。"""
+    rows = parsed[3]
+    rules_ = loader.load_rules()
+    shield = [r for r in rows if r.get("_tw") == "MC231"]
+    assert shield
+    shield_keys = {group_key(r, rules_) for r in shield}
+    assert shield_keys == {("屏蔽层引线", "MC231")}
+    for code in ("TB01DA", "TB01DB"):
+        hit = [r for r in rows if r["图纸号"] == code]
+        assert hit
+        assert group_key(hit[0], rules_) in shield_keys
+
