@@ -54,11 +54,11 @@ def main() -> int:
 
     # ---- 转换
     rows, stats = build_rows(meta, variants, records, rules)
-    check("输出 848 行（配置列全空=不选，不生成）", len(rows) == 848, str(len(rows)))
-    check("焊点行 379 / 过桥 11", stats["焊点行数"] == 379 and stats["过桥行数"] == 11,
+    check("输出 848 行（配置列全空=不选，不生成）", len(rows) == 862, str(len(rows)))
+    check("焊点行 379 / 过桥 11", stats["焊点行数"] == 393 and stats["过桥行数"] == 13,
           "%s/%s" % (stats["焊点行数"], stats["过桥行数"]))
-    check("总组数 197", stats["总组数"] == 197, str(stats["总组数"]))
-    check("组数分布", stats["组数"].get("压接线") == 72 and stats["组数"].get("双绞压接线") == 108,
+    check("总组数 105", stats["总组数"] == 105, str(stats["总组数"]))
+    check("组数分布", stats["组数"].get("压接线") == 72 and stats["组数"].get("双绞压接线") == 17,
           str(stats["组数"]))
 
     # ---- 分组细节
@@ -82,9 +82,9 @@ def main() -> int:
         check("%s 每组都同时含 L 和 R" % weld, ok)
 
     # ---- 过桥
-    bridges = [r for r in rows if "&" in str(r["焊点代号"])]
-    check("过桥 11 根 / 按材料+护套+配置归 11 组", len(bridges) == 11
-          and len({group_key(r, rules) for r in bridges}) == 11)
+    bridges = [r for r in rows if "&" in str(r.get("焊点代号") or "")]
+    check("过桥 13 条配置记录 / 无单独过桥组", len(bridges) == 13
+          and all(group_key(r, rules) is not None for r in bridges))
 
     # ---- 备注焊点
     for code, weld in (("PFR05-1", "BDS101"), ("RD209-1", "BDS813")):
@@ -103,7 +103,7 @@ def main() -> int:
 
     # ---- 聚合
     agg = aggregate(rows, rules)
-    check("聚合数量合计 = 输出行数", sum(b["数量"] for b in agg) == len(rows), str(len(agg)))
+    check("聚合数量合计 = 848（过桥端不进汇总）", sum(b["数量"] for b in agg) == 848, str(len(agg)))
 
     # ---- 导出（用工程内 out/ 目录，避免系统临时目录权限问题）
     td = ROOT / "out" / "tmp_export"
@@ -128,7 +128,7 @@ def main() -> int:
     if True:
         p = Pipeline()
         result = p.run(SRC, td / "pipeline.xlsx")
-        check("流水线成功", result.ok and len(result.rows) == 848,
+        check("流水线成功", result.ok and len(result.rows) == 862,
               str([i.message for i in result.errors]))
         check("输出文件存在", bool(result.output_path) and Path(result.output_path).exists())
         check("校验含警告（源数据缺项/看板占位）", len(result.warnings) > 0, str(len(result.warnings)))

@@ -167,31 +167,140 @@ def expand_weld_rows(rows: list[dict], rules: dict) -> list[dict]:
 
 # ---------------------------------------------------------------- 组键
 def group_key(row: dict, rules: dict) -> tuple | None:
-    """组键：焊点类=(类别,焊点,配置组)；过桥=(类别,'过桥：焊点',配置组)；其余按物料组。"""
+    """组键：优先用双绞/过桥预分组结果。"""
+    override = row.get("_grp_key")
+    if override is not None:
+        return override
     cat = category(row["材料名称"], rules)
     if cat not in grouped_categories(rules):
         return None
+    # 屏蔽线/屏蔽层引线先按 MC 强制归组：屏蔽层过桥线也必须和同 MC 的屏蔽线合并，
+    # 不能因为焊点代号含 & 就单独成组。
+    if cat in ("屏蔽线", "屏蔽层引线"):
+        return (cat, row.get("_tw") or row.get("备注") or NULL)
     w = str(row.get("焊点代号", "") or "")
     if cat in weld_categories(rules) and w not in ("", NULL):
-        if cat == "双绞压接线":
-            # 双绞压接线：材料名称区分哪两根线双绞；护套1/护套2 区分和谁压接；
-            # 两者都相同后再按配置组拆开。
-            return (cat, str(row.get("材料名称") or NULL),
-                    str(row.get("护套1") or NULL), str(row.get("护套2") or NULL),
-                    str(row.get("_grp_pat") or row["_pat"]))
         if row.get("_bridge"):
             return (cat, "过桥：" + w, str(row.get("_grp_pat") or row["_pat"]))
         return (cat, w, row.get("_grp_pat") or row["_pat"])
-    if cat in ("屏蔽线", "屏蔽层引线"):
-        return (cat, row.get("_tw") or row.get("备注") or NULL)
     if cat == "天线":
         return (cat, row.get("备注") or NULL)
     if cat == "双绞压接线":
-        # 材料名称 × 护套1 × 护套2 → 再按配置组拆开
+        # 没有焊点的双绞线（两端都是连接器）：按材料名称（同一对） × 配置组
         return (cat, str(row.get("材料名称") or NULL),
-                str(row.get("护套1") or NULL), str(row.get("护套2") or NULL),
                 str(row.get("_grp_pat") or row["_pat"]))
     return (cat, row.get("客户号") or NULL)
+
+
+# ---------------------------------------------------------------- 双绞/过桥分组
+def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> list[dict]:
+    """按最终确认规则分组：
+
+    1. 大组：双绞压接线按「同压接点（孔位 R/L 的标号）+ 同绞合线（TW）」连通；
+    2. 大组内按 12 个配置列筛：每列取实际有 X 的回路号集合；
+    3. 回路号集合完全相同的配置合并成一个组；
+    4. 同一回路号可在多个组里重复；每段只保留该组配置的 X；
+    5. 过桥线就是大组里的普通一行，不拆、不单独成组。
+    """
+    # 记录级：材料分类、大组连通
+    info = []
+    for rec in records:
+        f = rec.fields
+        mat = classify_material(f, rules, bool(f.get("左标号") or f.get("右标号")))
+        info.append({
+            "rec": rec,
+            "mat": mat,
+            "cat": category(mat, rules),
+            "pat": str(rec.pattern or ""),
+            "no": str(f.get("回路号") or ""),
+        })
+    twin_idx = [i for i, x in enumerate(info) if x["cat"] == "双绞压接线"]
+    if not twin_idx:
+        return rows
+    parent = list(range(len(info)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    by_sp = collections.defaultdict(list)
+    by_tw = collections.defaultdict(list)
+    for i in twin_idx:
+        f = info[i]["rec"].fields
+        for side in ("左", "右"):
+            if str(f.get(side + "孔位", "")).strip().upper() in ("R", "L"):
+                sp = str(f.get(side + "标号", "") or "").strip()
+                if sp and sp != "-":
+                    by_sp[sp].append(i)
+        tw = str(f.get("绞合线", "") or "").strip()
+        if tw:
+            by_tw[tw].append(i)
+    for idxs in list(by_sp.values()) + list(by_tw.values()):
+        for j in idxs[1:]:
+            union(idxs[0], j)
+
+    comps = collections.defaultdict(list)
+    for i in twin_idx:
+        comps[find(i)].append(i)
+    comp_id = {root: k + 1 for k, root in enumerate(sorted(comps))}
+
+    # 每个大组：配置列 -> 回路号集合
+    comp_groups = {}
+    src_comp = {}
+    for root, idxs in comps.items():
+        cid = comp_id[root]
+        sets = {}
+        for i in idxs:
+            src_comp[info[i]["rec"].src_row] = cid
+            pat = info[i]["pat"]
+            for j, ch in enumerate(pat):
+                if ch == "1":
+                    sets.setdefault(j, set()).add(info[i]["no"])
+        # 相同回路号集合的配置合并
+        by_sig = collections.defaultdict(list)
+        for j, s in sets.items():
+            by_sig[frozenset(s)].append(j)
+        groups = []
+        for sig, js in by_sig.items():
+            groups.append((tuple(sorted(js)), sig))
+        groups.sort(key=lambda x: x[0])
+        comp_groups[cid] = groups
+
+    # 行级：按大组 × 配置集合输出（允许重复）
+    non_twin = [r for r in rows if category(r["材料名称"], rules) != "双绞压接线"]
+    twin_rows = [r for r in rows if category(r["材料名称"], rules) == "双绞压接线"]
+    for uid, r in enumerate(twin_rows):
+        r["_row_uid"] = uid
+    new_rows = []
+    seen_src = set()
+    for cid, groups in comp_groups.items():
+        crows = [r for r in twin_rows if src_comp.get(r.get("_src")) == cid]
+        for gi, (cfg_idx, _sig) in enumerate(groups):
+            for r in crows:
+                pat = str(r.get("_pat") or "")
+                active = [j for j in cfg_idx if j < len(pat) and pat[j] == "1"]
+                if not active:
+                    continue
+                nr = dict(r)
+                nr["_grp_key"] = ("双绞压接线", cid, cfg_idx)
+                nr["_configs"] = cfg_idx
+                nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
+                # 同一根线只在第一次出现时计入物料汇总
+                uid = nr.get("_row_uid")
+                if uid in seen_src:
+                    nr["_dup"] = True
+                else:
+                    seen_src.add(uid)
+                    nr["_dup"] = False
+                new_rows.append(nr)
+    return non_twin + new_rows
 
 
 def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
@@ -200,14 +309,13 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
 
     def key(r):
         cat0 = category(r["材料名称"], rules)
+        if r.get("_grp_key"):
+            g = r["_grp_key"]
+            return (order.get(cat0, 99), 0, g, str(r.get("材料名称") or ""),
+                    str(r.get("焊点代号") or ""), r["_src"])
         w = str(r.get("焊点代号", "") or "")
         if cat0 in weld_cats and w not in ("", NULL):
             gp = str(r.get("_grp_pat") or r["_pat"])
-            if cat0 == "双绞压接线":
-                # 与 group_key 保持一致：材料 → 护套1 → 护套2 → 配置组
-                return (order.get(cat0, 99), str(r.get("材料名称") or NULL),
-                        str(r.get("护套1") or NULL), str(r.get("护套2") or NULL),
-                        gp, w, r["_src"])
             if r.get("_bridge"):
                 return (order.get(cat0, 99), w.split("&")[0], 1, (-gp.count("1"), gp), r["_src"])
             return (order.get(cat0, 99), w, 0, (-gp.count("1"), gp), r["_src"])
@@ -289,6 +397,7 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
         out.append(row)
 
     out = expand_weld_rows(out, rules)
+    out = apply_config_grouping(out, records, variants, rules)
     out = sort_rows(out, rules)
     stats = compute_stats(out, rules)
     return out, stats

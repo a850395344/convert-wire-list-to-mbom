@@ -8,6 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 def _selftest(argv: list[str]) -> int:
     """--selftest <线表> <结果.json>：不开界面，验证打包版能否读表。"""
+    # onefile 带 splash 时，不关掉闪屏会让自检进程挂住
+    try:
+        import pyi_splash  # type: ignore
+
+        pyi_splash.close()
+    except Exception:
+        pass
+
     import json
     import traceback
 

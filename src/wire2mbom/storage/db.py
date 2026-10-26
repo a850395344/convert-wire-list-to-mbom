@@ -179,6 +179,12 @@ class Database:
                             (str(level), str(key))).fetchone()
             return row["code"] if row else None
 
+    def kanban_map(self) -> dict[tuple[str, str], str]:
+        """一次性载入看板地址；转换线程用内存字典，避免逐条开 SQLite。"""
+        with self.conn() as c:
+            rows = c.execute("SELECT level, key, code FROM kanban_address").fetchall()
+        return {(str(r["level"]), str(r["key"])): str(r["code"]) for r in rows}
+
     def kanban_count(self) -> int:
         with self.conn() as c:
             row = c.execute("SELECT COUNT(*) AS n FROM kanban_address").fetchone()

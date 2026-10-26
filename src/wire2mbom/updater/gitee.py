@@ -54,15 +54,15 @@ def check_latest(cfg: dict) -> dict | None:
     try:
         data = _get_json(_api_url(cfg, "/releases/latest"), cfg)
     except urllib.error.HTTPError as e:
-        log.warning("Gitee latest 接口 HTTP %s，尝试 releases 列表", e.code)
+        log.info("Gitee latest 接口 HTTP %s，尝试 releases 列表", e.code)
         try:
             arr = _get_json(_api_url(cfg, "/releases", {"per_page": 1, "page": 1}), cfg)
             data = arr[0] if arr else None
         except Exception as e2:
-            log.error("Gitee 更新检查失败：%s", e2)
+            log.info("Gitee 更新检查失败：%s", e2)
             return None
     except Exception as e:
-        log.error("Gitee 更新检查失败：%s", e)
+        log.info("Gitee 更新检查失败：%s", e)
         return None
     if not data:
         return {"version": "", "tag": "", "body": "", "html_url": "",

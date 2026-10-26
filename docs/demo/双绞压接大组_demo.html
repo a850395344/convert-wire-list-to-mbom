@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双绞压接大组 · Demo</title>
+<style>
+:root{--bg:#F5F6F8;--card:#fff;--line:#E6E9EE;--text:#1F2329;--muted:#646A73;--green:#1F7E53;--soft:#E8F6EF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.65 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 24px 60px}
+h1{font-size:24px;margin:0 0 6px}h2{font-size:18px;margin:34px 0 12px}
+.sub{color:var(--muted);margin:0 0 22px}
+.badge{display:inline-block;background:var(--soft);color:var(--green);border:1px solid #C4E8D6;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;margin-left:8px;vertical-align:2px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .k{color:var(--muted);font-size:12px}.card .v{font-size:26px;font-weight:700;margin-top:2px}.card .u{font-size:12px;color:var(--muted);margin-left:4px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.step{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+.step b{display:block;margin-bottom:6px}.step span{color:var(--muted);font-size:12px}
+.level{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.level-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+.dot{background:var(--green);color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700}
+.muted{color:var(--muted);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #F0F2F5;white-space:nowrap}
+th{color:var(--muted);font-weight:600;background:#FAFBFC}
+code{background:#F5F6F8;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.note{background:#FFF8E8;border:1px solid #F6DEB8;color:#8A5A00;border-radius:10px;padding:10px 14px;margin-top:18px;font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.panel h3{margin:0 0 8px;font-size:14px}
+.panel p{margin:6px 0;color:var(--muted);font-size:13px}
+.arrow{color:var(--green);font-weight:700}
+</style></head><body><div class="wrap">
+<h1>双绞压接“大组”是怎么连出来的 <span class="badge">Demo / 只读</span></h1>
+<p class="sub">样例：8320205FJ1 地板线束总成 · 规则按你 2026-10-25 的说明实现：材料名称 → 压接点 → 新材料名称 → 新压接点……直到没有新线；大组内再按配置拆分。</p>
+
+<div class="cards"><div class="card"><div class="k">参与计算的线</div><div class="v">815<span class="u">条</span></div></div><div class="card"><div class="k">双绞压接线</div><div class="v">248<span class="u">条</span></div></div><div class="card"><div class="k">大组数量</div><div class="v">1<span class="u">个</span></div></div><div class="card"><div class="k">大组里的线</div><div class="v">780<span class="u">条</span></div></div><div class="card"><div class="k">涉及材料</div><div class="v">132<span class="u">种</span></div></div><div class="card"><div class="k">涉及压接点</div><div class="v">215<span class="u">个</span></div></div><div class="card"><div class="k">按配置拆分</div><div class="v">10<span class="u">组</span></div></div><div class="card"><div class="k">当前实现分组</div><div class="v">108<span class="u">组（仅材料+护套+配置）</span></div></div></div>
+
+<h2>一、规则翻译成 4 步</h2>
+<div class="steps">
+  <div class="step"><b>1. 同材料先归堆</b><span>例如 TW037 的两根线 CAC1D / CAC2D 属于同一材料。</span></div>
+  <div class="step"><b>2. 找压接点</b><span>看这些线的左标号 / 右标号，如 BDS386、BDS387、M BDIPR1。</span></div>
+  <div class="step"><b>3. 同点全收</b><span>同一压接点上的其他线（新材料名称）全部进来，再拿它们另一端的标号继续找。</span></div>
+  <div class="step"><b>4. 反复直到找不到</b><span>所有能连到的线合成一个大组；最后按 12 位配置拆成小分组。</span></div>
+</div>
+
+<h2>二、以 TW037 为例：雪球怎么滚大</h2>
+
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L0</span>
+            <b>第 1 层：2 条线</b>
+            <span class="muted">新材料：双绞压接线TW037</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody><tr><td>CAC1D</td><td>双绞压接线TW037</td><td>BDS386</td><td>M BDIPR1</td><td>111111111111</td></tr><tr><td>CAC2D</td><td>双绞压接线TW037</td><td>BDS387</td><td>M BDIPR1</td><td>111111111111</td></tr></tbody></table>
+          <div class="more"></div>
+        </div>
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L1</span>
+            <b>第 2 层：28 条线</b>
+            <span class="muted">新材料：压接线、双绞压接线TW043、双绞压接线TW134、双绞压接线TW200 等 7 种</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody><tr><td>AUC10</td><td>双绞压接线TW134</td><td>BD515</td><td>M BDIPR1</td><td>111111111111</td></tr><tr><td>AUC20</td><td>双绞压接线TW134</td><td>BD515</td><td>M BDIPR1</td><td>111111111111</td></tr><tr><td>CAC1C</td><td>双绞压接线TW200</td><td>BDS386</td><td>BD526</td><td>111111111111</td></tr><tr><td>CAC1DD</td><td>双绞压接线TW043</td><td>M BDIPR1</td><td>M BDFBR</td><td>111111111111</td></tr><tr><td>CAC1L</td><td>双绞压接线TW459</td><td>BDS229</td><td>BDS386</td><td>111111111111</td></tr><tr><td>CAC2C</td><td>双绞压接线TW200</td><td>BDS387</td><td>BD526</td><td>111111111111</td></tr><tr><td>CAC2DD</td><td>双绞压接线TW043</td><td>M BDIPR1</td><td>M BDFBR</td><td>111111111111</td></tr><tr><td>CAC2L</td><td>双绞压接线TW459</td><td>BDS230</td><td>BDS387</td><td>111111111111</td></tr></tbody></table>
+          <div class="more">表中只显示前 8 条</div>
+        </div>
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L2</span>
+            <b>第 3 层：257 条线</b>
+            <span class="muted">新材料：压接线、双绞压接线TW046、双绞压接线TW049、双绞压接线TW075 等 45 种</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody><tr><td>AUC01</td><td>双绞压接线TW084</td><td>M BDFR</td><td>BD515</td><td>111111111111</td></tr><tr><td>AUC02</td><td>双绞压接线TW310</td><td>M BDFL</td><td>BD515</td><td>111111111111</td></tr><tr><td>AUC03</td><td>双绞压接线TW584</td><td>BD515</td><td>M BDTGL</td><td>111111111111</td></tr><tr><td>AUC04</td><td>双绞压接线TW582</td><td>BD515</td><td>M BDTGL</td><td>111111111111</td></tr><tr><td>AUC05</td><td>双绞压接线TW162</td><td>BD531</td><td>BD515</td><td>111111111111</td></tr><tr><td>AUC06</td><td>双绞压接线TW237</td><td>BD530</td><td>BD515</td><td>111111111111</td></tr><tr><td>AUC07</td><td>双绞压接线TW284</td><td>BD510</td><td>BD515</td><td>111111111111</td></tr><tr><td>AUC08A</td><td>双绞压接线TW581</td><td>BD511</td><td>BD515</td><td>111111111111</td></tr></tbody></table>
+          <div class="more">表中只显示前 8 条</div>
+        </div>
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L3</span>
+            <b>第 4 层：409 条线</b>
+            <span class="muted">新材料：压接线、双绞压接线TW012、双绞压接线TW016、双绞压接线TW017 等 70 种</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody><tr><td>AUA06</td><td>双绞压接线TW214</td><td>BD517</td><td>M BDFR</td><td>111111111111</td></tr><tr><td>AUA15B</td><td>双绞压接线TW207</td><td>M BDIPL2</td><td>BD517</td><td>111111111111</td></tr><tr><td>AUA10</td><td>双绞压接线TW128</td><td>M BDFL</td><td>BD517</td><td>111111111111</td></tr><tr><td>AUA12</td><td>双绞压接线TW214</td><td>BD517</td><td>M BDFR</td><td>111111111111</td></tr><tr><td>AUA09B</td><td>双绞压接线TW207</td><td>M BDIPL2</td><td>BD517</td><td>111111111111</td></tr><tr><td>AUA16</td><td>双绞压接线TW128</td><td>M BDFL</td><td>BD517</td><td>111111111111</td></tr><tr><td>AUB01</td><td>双绞压接线TW140</td><td>BD516</td><td>M BDRL</td><td>111111111111</td></tr><tr><td>AUB02</td><td>双绞压接线TW140</td><td>BD516</td><td>M BDRL</td><td>111111111111</td></tr></tbody></table>
+          <div class="more">表中只显示前 8 条</div>
+        </div>
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L4</span>
+            <b>第 5 层：79 条线</b>
+            <span class="muted">新材料：压接线、双绞压接线TW085、双绞压接线TW223、双绞压接线TW253 等 12 种</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody><tr><td>AUB11A</td><td>双绞压接线TW580</td><td>BD516</td><td>BD12</td><td>111111111111</td></tr><tr><td>AUB12A</td><td>双绞压接线TW580</td><td>BD516</td><td>BD12</td><td>111111111111</td></tr><tr><td>AUA07</td><td>双绞压接线TW085</td><td>BD517</td><td>BD518</td><td>111111111111</td></tr><tr><td>AUA08</td><td>双绞压接线TW085</td><td>BD517</td><td>BD518</td><td>111111111111</td></tr><tr><td>AUB09</td><td>双绞压接线TW253</td><td>BD516</td><td>BD11</td><td>111111111111</td></tr><tr><td>AUB10</td><td>双绞压接线TW253</td><td>BD516</td><td>BD11</td><td>111111111111</td></tr><tr><td>CABL1E</td><td>双绞压接线TW537</td><td>BDS317</td><td>BDS258</td><td>111111111111</td></tr><tr><td>CABL2E</td><td>双绞压接线TW537</td><td>BDS257</td><td>BDS318</td><td>111111111111</td></tr></tbody></table>
+          <div class="more">表中只显示前 8 条</div>
+        </div>
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L5</span>
+            <b>第 6 层：5 条线</b>
+            <span class="muted">新材料：压接线、屏蔽层引线</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody><tr><td>SHIELTB02A</td><td>屏蔽层引线</td><td>BDS010</td><td>BDS012</td><td>111111111111</td></tr><tr><td>GB01B</td><td>压接线</td><td>BDS021</td><td>GB01-2</td><td>111111111111</td></tr><tr><td>GB01BC</td><td>压接线</td><td>BD101</td><td>BDS021</td><td>111111111111</td></tr><tr><td>GB05A</td><td>压接线</td><td>GB05</td><td>BDS140</td><td>111111111111</td></tr><tr><td>GB132C</td><td>压接线</td><td>BDS342</td><td>GB132</td><td>111111111111</td></tr></tbody></table>
+          <div class="more"></div>
+        </div>
+        <div class="level">
+          <div class="level-head">
+            <span class="dot">L6</span>
+            <b>第 7 层：0 条线</b>
+            <span class="muted">新材料：</span>
+          </div>
+          <table><thead><tr><th>回路号</th><th>材料名称</th><th>左标号</th><th>右标号</th><th>配置</th></tr></thead>
+          <tbody></tbody></table>
+          <div class="more"></div>
+        </div>
+
+<h2>三、大组按配置拆分（建议的分组）</h2>
+<div class="panel">
+<table><thead><tr><th>配置（12 位）</th><th>行数</th><th>其中双绞</th><th>材料数</th><th>回路号示例</th></tr></thead>
+<tbody><tr><td><code>111111111111</code></td><td>647</td><td>226</td><td>121</td><td>AUB11A、AUB12A、AUA06、AUA07、AUA08</td></tr><tr><td><code>111100000011</code></td><td>70</td><td>2</td><td>2</td><td>XP326B、XP308A、GB08D、GB08J、GB08JA</td></tr><tr><td><code>000011111100</code></td><td>37</td><td>2</td><td>2</td><td>GB08GJ、LD525-1、PFF04-1、PRF05BA、RD109A</td></tr><tr><td><code>100100110000</code></td><td>8</td><td>4</td><td>3</td><td>CAI1、CAI1J、CAI2、CAI2J、GB11M</td></tr><tr><td><code>101001010101</code></td><td>6</td><td>4</td><td>3</td><td>CAI1F、CAI1N、CAI2F、CAI2N、GB14B</td></tr><tr><td><code>100100111111</code></td><td>4</td><td>2</td><td>2</td><td>GB07A、PFB05AC、XP03、XP38</td></tr><tr><td><code>100000010000</code></td><td>2</td><td>2</td><td>1</td><td>CAI1C、CAI2C</td></tr><tr><td><code>000100100000</code></td><td>2</td><td>2</td><td>1</td><td>CAI1-3、CAI2-3</td></tr><tr><td><code>001001000101</code></td><td>2</td><td>2</td><td>1</td><td>CAI1-1、CAI2-1</td></tr><tr><td><code>010010001010</code></td><td>2</td><td>2</td><td>1</td><td>CAI1-2、CAI2-2</td></tr></tbody></table>
+</div>
+<p class="sub" style="margin-top:8px">同一大组里，配置不同才拆开；配置相同的线不再按 TW 编号分别隔开。</p>
+
+<h2>四、和当前实现对比</h2>
+<div class="two">
+  <div class="panel"><h3>当前实现</h3><p>按「材料名称 + 护套1 + 护套2 + 配置组」分组：样例 <b>108</b> 个双绞组，每个 TW 编号/护套组合各自一组。</p><p>所以你看到同一个大组被切成很多段，中间全是分隔行。</p></div>
+  <div class="panel"><h3>建议实现（本 Demo）</h3><p>按「连通大组 + 配置」分组：样例 <b>1</b> 个大组，按配置拆成 <b>10</b> 组；同一配置内的 TW 线在一个组里。</p><p>分隔行只在配置变化时出现，不再按材料名称反复断开。</p></div>
+</div>
+
+<div class="note"><b>说明：</b>这是只读 Demo，没有改 v1.3.7 的正式逻辑。大组会连到很多“压接线”（样例 508 条），这是按“同压接点全收”的规则算出来的。如果正式口径是“只把双绞压接线算进大组，压接线不并进来”，告诉我，我会在 Demo 里加一个开关再对比。</div>
+
+<h2>五、算法（伪代码）</h2>
+<div class="panel"><pre style="margin:0;white-space:pre-wrap;font:12.5px/1.7 Consolas,monospace">material = 材料名称(wire)
+points   = {wire.左标号, wire.右标号} - {"", "-"}
+
+big = 所有双绞材料名称的线
+repeat:
+    for p in big 的所有压接点:
+        big += 所有 左标号==p 或 右标号==p 的线
+until big 不再增加
+
+for cfg in big 的所有 12 位配置:
+    group(cfg) = big 中配置为 cfg 的线
+</pre></div>
+
+<p class="sub">生成时间：2026-10-25 · 数据源：8320205FJ1_地板线束总成_回路表.xls</p>
+</div></body></html>

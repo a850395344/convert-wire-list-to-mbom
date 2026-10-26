@@ -8,12 +8,12 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import (QByteArray, QEasingCurve, QPropertyAnimation, QRectF, QSize,
+from PySide6.QtCore import (QByteArray, QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize,
                             Qt, QTimer, QVariantAnimation, Signal)
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap)
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPen, QPixmap)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
-                               QHBoxLayout, QLabel, QProgressBar, QSizePolicy,
+                               QHBoxLayout, QLabel, QMenu, QProgressBar, QSizePolicy, QTabBar,
                                QToolButton, QVBoxLayout, QWidget, QPushButton,
 )
 
@@ -86,61 +86,200 @@ def icon_label(name: str, color: str = TOKENS.text_secondary, size: int = 20,
 
 # ---------------------------------------------------------------- 卡片
 class Card(QFrame):
-    """白卡片：细边 + 软阴影；hoverable 时悬停阴影抬起一点（不改变布局）。"""
+    """白卡片：1px 浅描边 + 柔和环境阴影；hoverable 只改边框。"""
 
     def __init__(self, parent=None, hoverable: bool = False,
                  margins: tuple[int, int, int, int] = (16, 14, 16, 14), spacing: int = 10):
         super().__init__(parent)
         self.setObjectName("Card")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self._shadow = QGraphicsDropShadowEffect(self)
-        self._shadow.setBlurRadius(20)
-        self._shadow.setOffset(0, 3)
-        self._shadow.setColor(QColor(31, 35, 41, 22))
-        self.setGraphicsEffect(self._shadow)
         self._hoverable = hoverable
-        self._hover_anim: QVariantAnimation | None = None
+        # 柔和环境阴影：只做一层，避免多层阴影和动画造成绘制问题
+        self._shadow = QGraphicsDropShadowEffect(self)
+        self._shadow.setBlurRadius(28)
+        self._shadow.setOffset(0, 8)
+        self._shadow.setColor(QColor(15, 23, 42, 24))
+        # 复杂子控件（自绘骨架/表格）在 QGraphicsEffect 下容易触发 QPainter 冲突；
+        # 用 1px 边框 + 内层留白保持层次，不再给整卡片挂 effect。
+        self._base_pos = self.pos()
+        self._lift_anim: QPropertyAnimation | None = None
 
         self.vbox = QVBoxLayout(self)
         self.vbox.setContentsMargins(*margins)
         self.vbox.setSpacing(spacing)
 
+    def _lift_to(self, dy: int) -> None:
+        if not self._hoverable:
+            return
+        if not animations.animations_enabled():
+            self.move(self._base_pos + QPoint(0, dy))
+            return
+        anim = QPropertyAnimation(self, b"pos", self)
+        anim.setDuration(TOKENS.t_fast)
+        anim.setStartValue(self.pos())
+        anim.setEndValue(self._base_pos + QPoint(0, dy))
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._lift_anim = anim
+        anim.start()
+
     def enterEvent(self, event) -> None:
-        if self._hoverable:
-            self._animate_shadow(34, 8, QColor(31, 35, 41, 34))
+        self._base_pos = self.pos()
+        self._lift_to(-1)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
-        if self._hoverable:
-            self._animate_shadow(20, 3, QColor(31, 35, 41, 22))
+        self._lift_to(0)
         super().leaveEvent(event)
 
-    def _animate_shadow(self, blur: int, dy: int, color: QColor) -> None:
+
+class TemplatePicker(QWidget):
+    """模板选择：自绘按钮 + 浅色 QMenu，彻底避开原生 QComboBox 的黑色焦点框。"""
+
+    changed = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.btn = QPushButton(self)
+        self.btn.setObjectName("TemplateButton")
+        self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn.setMinimumHeight(34)
+        self.btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn.clicked.connect(self._show_menu)
+        lay.addWidget(self.btn)
+        self.menu = QMenu(self)
+        self.menu.setObjectName("TemplateMenu")
+        self._items: list[tuple[str, object, str]] = []
+        self._current = -1
+
+    def clear(self) -> None:
+        self._items.clear()
+        self._current = -1
+        self.btn.setText("")
+        self.btn.setToolTip("")
+
+    def addItem(self, text: str, data=None) -> None:  # noqa: N802 - Qt 兼容 API
+        self._items.append((str(text), data, ""))
+        if self._current < 0:
+            self._current = 0
+            self._refresh()
+
+    def setItemData(self, index: int, value, role=None) -> None:  # noqa: N802
+        if 0 <= index < len(self._items):
+            text, data, tip = self._items[index]
+            self._items[index] = (text, data, str(value))
+
+    def itemData(self, index: int, role=None):  # noqa: N802
+        if 0 <= index < len(self._items):
+            return self._items[index][2] or self._items[index][0]
+        return None
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._current
+
+    def currentText(self) -> str:  # noqa: N802
+        return self._items[self._current][0] if 0 <= self._current < len(self._items) else ""
+
+    def currentData(self):  # noqa: N802
+        return self._items[self._current][1] if 0 <= self._current < len(self._items) else None
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def setEnabled(self, enabled: bool) -> None:  # noqa: N802
+        super().setEnabled(enabled)
+        self.btn.setEnabled(enabled)
+
+    def _refresh(self) -> None:
+        label = self.currentText()
+        self.btn.setText(label + ("    ▾" if label else ""))
+        self.btn.setToolTip(self._items[self._current][2] if 0 <= self._current < len(self._items) else "")
+
+    def _show_menu(self) -> None:
+        self.menu.clear()
+        for i, (text, _data, tip) in enumerate(self._items):
+            action = self.menu.addAction(text)
+            action.setToolTip(tip)
+            action.triggered.connect(lambda _checked=False, idx=i: self._choose(idx))
+        self.menu.setMinimumWidth(max(220, self.btn.width()))
+        self.menu.exec(self.btn.mapToGlobal(QPoint(0, self.btn.height() + 4)))
+
+    def _choose(self, index: int) -> None:
+        self._current = index
+        self._refresh()
+        self.changed.emit(self.currentText())
+
+
+class SoftButton(QPushButton):
+    """主按钮的轻悬浮：hover 加一层柔和阴影，按下由 QSS 负责色彩反馈。"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._shadow = QGraphicsDropShadowEffect(self)
+        self._shadow.setBlurRadius(16)
+        self._shadow.setOffset(0, 4)
+        self._shadow.setColor(QColor(15, 23, 42, 28))
+        # 按钮不再挂 QGraphicsEffect；复杂自绘/窗口效果下容易引发 QPainter 冲突。
+        self._hover: QVariantAnimation | None = None
+        self._base_pos = self.pos()
+        self._lift_anim: QPropertyAnimation | None = None
+
+    def _lift_to(self, dy: int) -> None:
+        if not animations.animations_enabled():
+            self.move(self._base_pos + QPoint(0, dy))
+            return
+        anim = QPropertyAnimation(self, b"pos", self)
+        anim.setDuration(TOKENS.t_fast)
+        anim.setStartValue(self.pos())
+        anim.setEndValue(self._base_pos + QPoint(0, dy))
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._lift_anim = anim
+        anim.start()
+
+    def _shadow_to(self, blur: int, dy: int, alpha: int) -> None:
         if not animations.animations_enabled():
             self._shadow.setBlurRadius(blur)
             self._shadow.setOffset(0, dy)
-            self._shadow.setColor(color)
+            self._shadow.setColor(QColor(15, 23, 42, alpha))
             return
         anim = QVariantAnimation(self)
-        anim.setDuration(TOKENS.t_normal)
+        anim.setDuration(TOKENS.t_fast)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        b0, br0 = self._shadow.blurRadius(), self._shadow.offset().y()
-        c0 = self._shadow.color()
+        b0, d0 = self._shadow.blurRadius(), self._shadow.offset().y()
+        a0 = self._shadow.color().alpha()
 
         def step(k: float) -> None:
             self._shadow.setBlurRadius(b0 + (blur - b0) * k)
-            self._shadow.setOffset(0, br0 + (dy - br0) * k)
-            self._shadow.setColor(QColor(
-                int(c0.red() + (color.red() - c0.red()) * k),
-                int(c0.green() + (color.green() - c0.green()) * k),
-                int(c0.blue() + (color.blue() - c0.blue()) * k),
-                int(c0.alpha() + (color.alpha() - c0.alpha()) * k)))
+            self._shadow.setOffset(0, d0 + (dy - d0) * k)
+            self._shadow.setColor(QColor(15, 23, 42, int(a0 + (alpha - a0) * k)))
 
         anim.valueChanged.connect(step)
+        self._hover = anim
         anim.start()
-        self._hover_anim = anim
+
+    def enterEvent(self, event) -> None:
+        self._base_pos = self.pos()
+        self._lift_to(-1)
+        self._shadow_to(30, 7, 55)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._lift_to(0)
+        self._shadow_to(16, 4, 34)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._lift_to(1)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._lift_to(-1 if self.underMouse() else 0)
+        super().mouseReleaseEvent(event)
 
 
 class CardTitle(QWidget):
@@ -287,14 +426,15 @@ class ListRow(QFrame):
 
 # ---------------------------------------------------------------- 步骤条
 class StepTrail(QWidget):
-    """导入 → 校验 → 预览 → 导出：细线条 + 小圆点，完成段变绿。"""
+    """导入 → 校验 → 预览 → 导出：细线 + 小圆点；窄宽度自动切紧凑模式，绝不压字。"""
 
     STEPS = ["导入线表", "校验转换", "预览审核", "导出 MBOM"]
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedHeight(26)
-        self.setMinimumWidth(320)
+        self.setFixedHeight(32)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._current = 0
         self._pos = 0.0
         self._anim: QVariantAnimation | None = None
@@ -324,27 +464,48 @@ class StepTrail(QWidget):
         self._current, self._pos = 0, 0.0
         self.update()
 
+    def _dot_rows(self, compact: bool):
+        t = TOKENS
+        n = len(self.STEPS)
+        fm = QFontMetrics(make_font(t.fs_micro, QFont.Weight.Medium))
+        radius = 6 if compact else 7
+        pad = 2
+        text_ws = [fm.horizontalAdvance(s) for s in self.STEPS]
+        pair_w = [radius * 2 + 7 + text_ws[i] for i in range(n)]
+        total = sum(pair_w)
+        need = total + 20 * (n - 1)
+        x = pad
+        xs = []
+        cy = self.height() / 2
+        if compact:
+            step = (self.width() - pad * 2 - radius * 2) / max(n - 1, 1)
+            for i in range(n):
+                xs.append(pad + i * step)
+        else:
+            gap = max(20.0, (self.width() - pad * 2 - total) / max(n - 1, 1))
+            for i in range(n):
+                xs.append(x)
+                x += pair_w[i] + (gap if i < n - 1 else 0)
+        return xs, radius, cy, text_ws, pair_w
+
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         t = TOKENS
         n = len(self.STEPS)
-        radius = 7
-        cy = self.height() / 2
         fm = QFontMetrics(make_font(t.fs_micro, QFont.Weight.Medium))
-        pad = 2
         text_ws = [fm.horizontalAdvance(s) for s in self.STEPS]
-        pair_w = [radius * 2 + 7 + text_ws[i] for i in range(n)]
-        total = sum(pair_w)
-        gap = max(16.0, (self.width() - pad * 2 - total) / max(n - 1, 1))
-        xs, x = [], pad
-        for i in range(n):
-            xs.append(x)
-            x += pair_w[i] + (gap if i < n - 1 else 0)
+        need = sum(2 * 7 + 7 + text_ws[i] for i in range(n)) + 20 * (n - 1)
+        compact = self.width() < need
+        xs, radius, cy, text_ws, pair_w = self._dot_rows(compact)
 
         for i in range(n - 1):
-            x1 = xs[i] + radius * 2 + 7 + text_ws[i] + 4
-            x2 = xs[i + 1] - 5
+            if compact:
+                x1 = xs[i] + radius + 4
+                x2 = xs[i + 1] - radius - 4
+            else:
+                x1 = xs[i] + radius * 2 + 7 + text_ws[i] + 4
+                x2 = xs[i + 1] - 5
             done = self._pos >= i + 0.5
             pen = QPen(QColor(t.primary if done else t.border))
             pen.setWidthF(1.4)
@@ -360,7 +521,7 @@ class StepTrail(QWidget):
                 p.setPen(QPen(QColor(t.primary), 1))
             elif active:
                 p.setBrush(QColor(t.surface))
-                p.setPen(QPen(QColor(t.primary), 2))
+                p.setPen(QPen(QColor(t.accent), 2))
             else:
                 p.setBrush(QColor(t.surface))
                 p.setPen(QPen(QColor(t.border_strong), 1.2))
@@ -370,11 +531,12 @@ class StepTrail(QWidget):
                 p.setFont(make_font(9, QFont.Weight.Bold))
                 p.drawText(QRectF(cx - radius, cy - radius, radius * 2, radius * 2),
                            Qt.AlignmentFlag.AlignCenter, "✓")
-            p.setFont(make_font(t.fs_micro, QFont.Weight.Medium))
-            p.setPen(QPen(QColor(t.text if (done or active) else t.text_tertiary)))
-            tx = cx + radius + 7
-            p.drawText(QRectF(tx, cy - 9, max(10, self.width() - tx), 18),
-                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
+            if not compact:
+                p.setFont(make_font(t.fs_micro, QFont.Weight.Medium))
+                p.setPen(QPen(QColor(t.text if (done or active) else t.text_tertiary)))
+                tx = cx + radius + 7
+                p.drawText(QRectF(tx, cy - 9, max(10, text_ws[i] + 2), 18),
+                           Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
         p.end()
 
 
@@ -387,12 +549,16 @@ class DropZone(QFrame):
         super().__init__(parent)
         self.setObjectName("DropZone")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setMinimumHeight(110)
+        self.setMinimumHeight(196)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAcceptDrops(True)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(6)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(8)
+        self.lbl_eyebrow = QLabel("01  /  IMPORT", self)
+        self.lbl_eyebrow.setObjectName("Eyebrow")
+        self.lbl_eyebrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.lbl_eyebrow)
         lay.addStretch(1)
         self._icon = icon_label("upload", TOKENS.primary, 26, self)
         row = QHBoxLayout()
@@ -404,15 +570,16 @@ class DropZone(QFrame):
         self.lbl_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_title.setFont(make_font(TOKENS.fs_subtitle, QFont.Weight.Medium))
         lay.addWidget(self.lbl_title)
-        self.lbl_hint = QLabel("支持 .xls / .xlsx / .xlsm · 模板在左侧「模板」下拉切换", self)
+        self.lbl_hint = QLabel("支持 .xls / .xlsx / .xlsm", self)
         self.lbl_hint.setObjectName("CardHint")
         self.lbl_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.lbl_hint)
         # 明确的“选择线表文件”按钮：不依赖点击区域命中，必有一处可点
-        self.btn_pick = QPushButton("选择线表文件", self)
+        self.btn_pick = SoftButton("选择线表文件", self)
         self.btn_pick.setObjectName("Primary")
         self.btn_pick.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_pick.setMinimumHeight(32)
+        self.btn_pick.setMinimumHeight(36)
+        self.btn_pick.setMinimumWidth(168)
         self.btn_pick.clicked.connect(self.clicked.emit)
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -421,8 +588,28 @@ class DropZone(QFrame):
         lay.addLayout(btn_row)
         lay.addStretch(1)
         # 子控件不接收鼠标事件，点击统一落到 DropZone
-        for w in (self._icon, self.lbl_title, self.lbl_hint):
+        for w in (self._icon, self.lbl_title, self.lbl_hint, self.lbl_eyebrow):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        # 制图角标：四个 L 形短线，给导入区一点“图纸/工作台”的仪式感
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen = QPen(QColor(TOKENS.accent))
+        pen.setWidthF(1.2)
+        p.setPen(pen)
+        r = self.rect().adjusted(10, 10, -10, -10)
+        ln = 11
+        for x, y, dx, dy in (
+            (r.left(), r.top(), 1, 1),
+            (r.right(), r.top(), -1, 1),
+            (r.left(), r.bottom(), 1, -1),
+            (r.right(), r.bottom(), -1, -1),
+        ):
+            p.drawLine(x, y, x + dx * ln, y)
+            p.drawLine(x, y, x, y + dy * ln)
+        p.end()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -641,6 +828,10 @@ class ElidedLabel(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.set_full_text(text)
 
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt API
+        # 让已有 setText 调用也走省略号逻辑，而不是绕开 _full
+        self.set_full_text(text)
+
     def set_full_text(self, text: str) -> None:
         self._full = text or ""
         self.setToolTip(self._full)
@@ -652,8 +843,293 @@ class ElidedLabel(QLabel):
 
     def _apply(self) -> None:
         fm = QFontMetrics(self.font())
-        self.setText(fm.elidedText(self._full, Qt.TextElideMode.ElideMiddle,
-                                   max(20, self.width() - 2)))
+        QLabel.setText(self, fm.elidedText(self._full, Qt.TextElideMode.ElideMiddle,
+                                           max(20, self.width() - 2)))
+
+
+class Spinner(QWidget):
+    """细环形加载：只转，不跳；所有状态由外部 progress 决定。"""
+
+    def __init__(self, parent=None, size: int = 44):
+        super().__init__(parent)
+        self._angle = 0
+        self.setFixedSize(size, size)
+        self._timer = QTimer(self)
+        self._timer.setInterval(32)
+        self._timer.timeout.connect(self._tick)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if animations.animations_enabled():
+            self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def _tick(self) -> None:
+        self._angle = (self._angle + 9) % 360
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = self.rect().adjusted(5, 5, -5, -5)
+        pen = QPen(QColor("#E2E8F0"), 3)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawEllipse(r)
+        pen = QPen(QColor(TOKENS.accent), 3)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawArc(r, -self._angle * 16, -100 * 16)
+        p.end()
+
+
+class SkeletonBar(QWidget):
+    def __init__(self, width_ratio: float = 1.0, parent=None):
+        super().__init__(parent)
+        self._ratio = width_ratio
+        self._phase = 0.0
+        self.setMinimumHeight(9)
+        self.setMaximumHeight(9)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_phase(self, v: float) -> None:
+        self._phase = v
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = max(20, int(self.width() * self._ratio))
+        r = QRectF(0, 0, w, 9)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#EDF2F7"))
+        p.drawRoundedRect(r, 4, 4)
+        # 一条非常淡的高光带，缓慢扫过；不做多层动画
+        band = max(18, w // 4)
+        x = -band + int((w + band * 2) * self._phase)
+        p.setBrush(QColor(255, 255, 255, 120))
+        p.drawRoundedRect(QRectF(max(0, x), 0, band, 9), 4, 4)
+        p.end()
+
+
+class TableSkeleton(QWidget):
+    """43 列 MBOM 表格骨架：表头 + 数据行 + 缓慢扫光。"""
+
+    def __init__(self, parent=None, rows: int = 10):
+        super().__init__(parent)
+        self.rows = rows
+        self._phase = 0.0
+        self.setMinimumHeight(168)
+        self.setMaximumHeight(190)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+
+    def _tick(self) -> None:
+        self._phase = (self._phase + 0.012) % 1.0
+        self.update()
+
+    def showEvent(self, event) -> None:
+        if animations.animations_enabled():
+            self._timer.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        t = TOKENS
+        w, h = self.width(), self.height()
+        header_h = 28
+        row_h = max(12, (h - header_h) // max(1, self.rows))
+        cols = 43
+        col_w = max(22, int((w - 24) / 18))
+        x0 = 12
+        p.fillRect(self.rect(), QColor(t.surface))
+        p.fillRect(QRectF(0, 0, w, header_h), QColor(t.surface_alt))
+        p.setPen(QPen(QColor(t.border), 1))
+        for c in range(cols):
+            x = x0 + c * col_w
+            if x > w:
+                break
+            p.drawLine(int(x), 0, int(x), h)
+            p.setBrush(QColor(t.border))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(QRectF(x + 7, 9, max(12, col_w - 14), 6), 3, 3)
+            p.setPen(QPen(QColor(t.border), 1))
+        for r in range(self.rows + 1):
+            y = header_h + r * row_h
+            p.drawLine(0, y, w, y)
+        for r in range(self.rows):
+            y = header_h + r * row_h
+            for c in range(cols):
+                x = x0 + c * col_w
+                if x > w:
+                    break
+                p.setBrush(QColor("#EEF2F7"))
+                p.setPen(Qt.PenStyle.NoPen)
+                bw = max(10, int((col_w - 14) * (0.55 + ((r * 7 + c * 3) % 5) * 0.09)))
+                p.drawRoundedRect(QRectF(x + 7, y + row_h / 2 - 3, bw, 6), 3, 3)
+        # 一道很淡的扫光
+        band = max(80, w // 4)
+        x = -band + int((w + band * 2) * self._phase)
+        grad = QLinearGradient(x, 0, x + band, 0)
+        grad.setColorAt(0.0, QColor(255, 255, 255, 0))
+        grad.setColorAt(0.5, QColor(255, 255, 255, 125))
+        grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.setBrush(grad)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRect(QRectF(max(0, x), 0, band, h))
+
+
+class LoadingState(QWidget):
+    """转换中：环形进度 + 百分比 + 骨架屏。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("EmptyState")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(10)
+        lay.addStretch(1)
+        self.spinner = Spinner(self)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.spinner)
+        row.addStretch(1)
+        lay.addLayout(row)
+        t = QLabel("正在生成 MBOM", self)
+        t.setObjectName("EmptyTitle")
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(t)
+        hint = QLabel("读取线表 · 分组 · 生成看板号", self)
+        hint.setObjectName("EmptyHint")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(hint)
+        self.lbl_pct = QLabel("0%", self)
+        self.lbl_pct.setObjectName("StatValue")
+        self.lbl_pct.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.lbl_pct)
+        self.skeleton = TableSkeleton(self, rows=9)
+        sk_row = QHBoxLayout()
+        sk_row.setContentsMargins(36, 0, 36, 0)
+        sk_row.addWidget(self.skeleton, 1)
+        lay.addLayout(sk_row)
+        self.lbl_log = QLabel("> 正在读取线表…", self)
+        self.lbl_log.setObjectName("LoadLog")
+        lay.addWidget(self.lbl_log, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addStretch(1)
+        self._phase = 0.0
+        self._pct = 0
+        self._pct_anim: QVariantAnimation | None = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+
+    def set_progress(self, pct: int) -> None:
+        target = max(0, min(100, int(pct)))
+        if hasattr(self, "lbl_log"):
+            if target < 20:
+                self.lbl_log.setText("> 正在读取线表…")
+            elif target < 55:
+                self.lbl_log.setText("> 正在按压接点 + 绞合线分组…")
+            elif target < 85:
+                self.lbl_log.setText("> 正在生成看板号…")
+            else:
+                self.lbl_log.setText("> 正在写入 MBOM 预览…")
+        if not animations.animations_enabled():
+            self._pct = target
+            self.lbl_pct.setText("%d%%" % target)
+            return
+        start = self._pct
+        anim = QVariantAnimation(self)
+        anim.setDuration(TOKENS.t_normal)
+        anim.setStartValue(float(start))
+        anim.setEndValue(float(target))
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        def step(v) -> None:
+            self._pct = int(v)
+            self.lbl_pct.setText("%d%%" % self._pct)
+
+        anim.valueChanged.connect(step)
+        self._pct_anim = anim
+        anim.start()
+
+    def _tick(self) -> None:
+        self._phase = (self._phase + 0.012) % 1.0
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event) -> None:
+        if animations.animations_enabled():
+            self._timer.start()
+        super().showEvent(event)
+
+
+class SlidingTabBar(QTabBar):
+    """Tab 下划线滑动，不靠 CSS 假边框。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDrawBase(False)
+        self.setExpanding(False)
+        self._x = 0.0
+        self._w = 0.0
+        self._anim: QVariantAnimation | None = None
+        self.currentChanged.connect(self._on_current)
+
+    def _target(self):
+        r = self.tabRect(self.currentIndex())
+        if not r.isValid():
+            return 0.0, 0.0
+        return float(r.x() + 8), float(max(18, r.width() - 16))
+
+    def _on_current(self, _index: int) -> None:
+        tx, tw = self._target()
+        if not animations.animations_enabled():
+            self._x, self._w = tx, tw
+            self.update()
+            return
+        anim = QVariantAnimation(self)
+        anim.setDuration(TOKENS.t_normal)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        x0, w0 = self._x, self._w
+
+        def step(k: float) -> None:
+            self._x = x0 + (tx - x0) * k
+            self._w = w0 + (tw - w0) * k
+            self.update()
+
+        anim.valueChanged.connect(step)
+        self._anim = anim
+        anim.start()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._x, self._w = self._target()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._w <= 0:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(TOKENS.accent))
+        p.drawRoundedRect(QRectF(self._x, self.height() - 3, self._w, 2), 1, 1)
+        p.end()
 
 
 class EmptyState(QWidget):

@@ -9,7 +9,7 @@
         导入卡片：拖拽区 / 文件信息 + 步骤条 + 进度
         结果卡片：MBOM 预览 / 校验问题 / 物料汇总 / 来源追溯 / 日志
     右栏（本次结果）：指标 · 看板分组 · 校验提醒 · 导出
-动效：首次进入依次淡入；转换进度与数字滚动；页签切换淡入；Toast 结果提示。
+动效：整窗单次淡入；Tab 指示条滑动；转换进度/百分比递增/骨架屏；状态淡入；Toast 结果提示。
 """
 from __future__ import annotations
 
@@ -21,14 +21,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, Qt, QThread, Signal
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QTimer, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog,
-                               QFileDialog, QGridLayout, QHBoxLayout, QHeaderView,
+                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
-                               QPushButton, QSizePolicy, QStackedWidget, QTabWidget,
-                               QTableView, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                               QWidget)
+                               QPushButton, QSizePolicy, QStackedWidget, QStyleFactory,
+                               QTabWidget, QTableView, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from ..config import loader
 from ..core.pipeline import Pipeline
@@ -41,8 +41,9 @@ from .models import DictTableModel
 from .settings_dialog import SettingsDialog
 from .theme import TOKENS, make_font
 from .widgets import (AnimatedProgress, Avatar, Card, CardTitle, DropZone, ElidedLabel,
-                      EmptyState, ListRow, RailButton, StatTile, StepTrail, Toast,
-                      icon_label, section_label, svg_icon)
+                      EmptyState, ListRow, LoadingState, RailButton, SlidingTabBar,
+                      SoftButton, StatTile, StepTrail, TemplatePicker, Toast, icon_label,
+                      section_label, svg_icon)
 from .worker import ConvertWorker, ExportWorker
 
 log = logging.getLogger(__name__)
@@ -115,6 +116,12 @@ class MainWindow(QMainWindow):
         self._maybe_check_update()
 
     # ============================================================ 整体
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # 窄窗口优先收起右侧结果栏，避免主区被挤成双滚动条
+        if hasattr(self, "right_panel"):
+            self.right_panel.setVisible(self.width() >= 1320)
+
     def _build_ui(self) -> None:
         central = QWidget(self)
         central.setObjectName("Root")
@@ -123,9 +130,11 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         root.addWidget(self._build_rail())
-        root.addWidget(self._build_sidebar())
+        self.sidebar = self._build_sidebar()
+        root.addWidget(self.sidebar)
         root.addWidget(self._build_main(), 1)
-        root.addWidget(self._build_right_panel())
+        self.right_panel = self._build_right_panel()
+        root.addWidget(self.right_panel)
         self.setCentralWidget(central)
 
         self._build_statusbar()
@@ -231,12 +240,7 @@ class MainWindow(QMainWindow):
 
         lay.addSpacing(6)
         lay.addWidget(section_label("模板", side))
-        self.cmb_template = QComboBox(side)
-        self.cmb_template.setMinimumHeight(34)
-        self.cmb_template.view().setStyleSheet(
-            "QListView{background:#FFFFFF;color:#1F2329;border:1px solid #E3E6EB;outline:0;}"
-            "QListView::item{min-height:28px;padding:2px 10px;color:#1F2329;}"
-            "QListView::item:selected{background:#E8F6EF;color:#1F2329;}")
+        self.cmb_template = TemplatePicker(side)
         lay.addWidget(self.cmb_template)
 
         lay.addSpacing(6)
@@ -282,19 +286,22 @@ class MainWindow(QMainWindow):
     def _build_main(self) -> QWidget:
         wrap = QWidget(self)
         lay = QVBoxLayout(wrap)
-        lay.setContentsMargins(20, 16, 20, 12)
-        lay.setSpacing(14)
+        lay.setContentsMargins(30, 26, 30, 18)
+        lay.setSpacing(20)
         self._anim_targets.append(wrap)
 
         # 页头
         head = QHBoxLayout()
         head.setSpacing(10)
         titles = QVBoxLayout()
-        titles.setSpacing(2)
+        titles.setSpacing(4)
+        eyebrow = QLabel("WIRE HARNESS  /  MBOM WORKBENCH", wrap)
+        eyebrow.setObjectName("Eyebrow")
+        titles.addWidget(eyebrow)
         t = QLabel("线表转 MBOM", wrap)
         t.setObjectName("PageTitle")
         titles.addWidget(t)
-        sub = QLabel("43 列 · 7 页签 · 自动分组与看板号", wrap)
+        sub = QLabel("把回路表变成可下料、可压接的 43 列 MBOM", wrap)
         sub.setObjectName("PageSub")
         titles.addWidget(sub)
         head.addLayout(titles)
@@ -303,7 +310,10 @@ class MainWindow(QMainWindow):
         self.pill = QLabel("就绪", wrap)
         self.pill.setObjectName("StatusPill")
         self.pill.setProperty("kind", "")
-        head.addWidget(self.pill)
+        self.pill.setFixedHeight(28)
+        self.pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.pill.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        head.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
 
         btn_history = QPushButton(wrap)
         btn_history.setObjectName("IconOnly")
@@ -328,7 +338,7 @@ class MainWindow(QMainWindow):
         self.btn_export.clicked.connect(self.do_export)
         head.addWidget(self.btn_export)
 
-        self.btn_convert = QPushButton("开始转换", wrap)
+        self.btn_convert = SoftButton("开始转换", wrap)
         self.btn_convert.setObjectName("Primary")
         self.btn_convert.setMinimumHeight(34)
         self.btn_convert.setToolTip("Ctrl+Enter")
@@ -337,13 +347,19 @@ class MainWindow(QMainWindow):
         lay.addLayout(head)
 
         # 导入卡片
-        self.import_card = Card(wrap, hoverable=True, margins=(16, 14, 16, 12), spacing=10)
+        self.import_card = Card(wrap, hoverable=False, margins=(0, 0, 0, 0), spacing=0)
         card_lay = self.import_card.vbox
 
         self.import_stack = QStackedWidget(self.import_card)
         self.drop_zone = DropZone(self.import_card)
         self.drop_zone.clicked.connect(lambda: self.open_file())
         self.drop_zone.fileDropped.connect(self._handle_dropped_file)
+        # 「选择线表文件」按钮直连，避免父级 DropZone 的 mousePress 信号把点击吞掉/重复触发
+        try:
+            self.drop_zone.btn_pick.clicked.disconnect()
+        except Exception:
+            pass
+        self.drop_zone.btn_pick.clicked.connect(lambda: self.open_file())
         self.import_stack.addWidget(self.drop_zone)
 
         file_wrap = QWidget(self.import_card)
@@ -354,7 +370,11 @@ class MainWindow(QMainWindow):
         info.setSpacing(2)
         title_line = QHBoxLayout()
         title_line.setSpacing(8)
-        title_line.addWidget(icon_label("sheet", TOKENS.primary, 20, file_wrap))
+        self.lbl_file_format = QLabel("XLS", file_wrap)
+        self.lbl_file_format.setObjectName("FileFormatBadge")
+        self.lbl_file_format.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_file_format.setFixedSize(34, 22)
+        title_line.addWidget(self.lbl_file_format)
         self.lbl_import_name = ElidedLabel("尚未选择线表文件", file_wrap)
         self.lbl_import_name.setStyleSheet("font-size:15px;font-weight:600;")
         title_line.addWidget(self.lbl_import_name, 1)
@@ -372,12 +392,45 @@ class MainWindow(QMainWindow):
         self.btn_clear.clicked.connect(self.clear_file)
         fw.addWidget(self.btn_clear)
         self.import_stack.addWidget(file_wrap)
-        card_lay.addWidget(self.import_stack)
+        self.import_stack.setFixedHeight(196)
+
+        bento_row = QWidget(self.import_card)
+        bento_row.setObjectName("BentoRow")
+        br = QHBoxLayout(bento_row)
+        br.setContentsMargins(0, 0, 0, 0)
+        br.setSpacing(0)
+        br.addWidget(self.import_stack, 1)
+        aside = QFrame(bento_row)
+        aside.setObjectName("BentoAside")
+        aside.setFixedWidth(224)
+        al = QVBoxLayout(aside)
+        al.setContentsMargins(18, 18, 18, 14)
+        al.setSpacing(6)
+        al.addWidget(section_label("当前模板", aside))
+        self.lbl_bento_template = QLabel("捷翼回路表", aside)
+        self.lbl_bento_template.setStyleSheet("font-size:13px;font-weight:600;")
+        self.lbl_bento_template.setWordWrap(False)
+        al.addWidget(self.lbl_bento_template)
+        al.addSpacing(8)
+        al.addWidget(section_label("输出", aside))
+        out = QLabel("43 列 · 7 页签 · 12 配置", aside)
+        out.setStyleSheet("font-size:12px;color:%s;" % TOKENS.text_secondary)
+        al.addWidget(out)
+        al.addSpacing(6)
+        self.lbl_bento_tag = QLabel("等待导入", aside)
+        self.lbl_bento_tag.setObjectName("Badge")
+        self.lbl_bento_tag.setMaximumWidth(150)
+        al.addWidget(self.lbl_bento_tag, 0, Qt.AlignmentFlag.AlignLeft)
+        al.addStretch(1)
+        br.addWidget(aside)
+        card_lay.addWidget(bento_row)
 
         # 点位表（可选）：压接线点位 / 搭铁线点位
         points_row = QWidget(self.import_card)
+        points_row.setObjectName("PointsRow")
+        points_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         pr = QHBoxLayout(points_row)
-        pr.setContentsMargins(2, 0, 2, 0)
+        pr.setContentsMargins(22, 12, 22, 14)
         pr.setSpacing(8)
         pr.addWidget(icon_label("pin", TOKENS.primary, 17, points_row))
         pl = QLabel("点位表（可选）", points_row)
@@ -405,14 +458,21 @@ class MainWindow(QMainWindow):
         foot.setSpacing(12)
         self.steps = StepTrail(self.import_card)
         foot.addWidget(self.steps, 1)
-        self.lbl_state = QLabel("等待导入线表", self.import_card)
+        card_lay.addLayout(foot)
+        status_row = QHBoxLayout()
+        status_row.setSpacing(12)
+        status_row.addStretch(1)
+        self.lbl_state = ElidedLabel("等待导入线表", self.import_card)
         self.lbl_state.setObjectName("CardHint")
-        foot.addWidget(self.lbl_state)
+        self.lbl_state.setMaximumWidth(300)
+        self.lbl_state.setMinimumWidth(80)
+        self.lbl_state.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        status_row.addWidget(self.lbl_state, 0)
         self.lbl_elapsed = QLabel("", self.import_card)
         self.lbl_elapsed.setObjectName("CardHint")
         self.lbl_elapsed.hide()
-        foot.addWidget(self.lbl_elapsed)
-        card_lay.addLayout(foot)
+        status_row.addWidget(self.lbl_elapsed, 0)
+        card_lay.addLayout(status_row)
         self.progress = AnimatedProgress(self.import_card)
         self.progress.setFixedHeight(6)
         self.progress.hide()
@@ -424,14 +484,15 @@ class MainWindow(QMainWindow):
         self.result_card = Card(wrap, hoverable=True, margins=(14, 6, 14, 10), spacing=4)
         self.tabs = QTabWidget(self.result_card)
         self.tabs.setObjectName("ResultTabs")
+        self.tabs.setTabBar(SlidingTabBar(self.tabs))
         self.tabs.setDocumentMode(True)
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         self.preview_stack = QStackedWidget(wrap)
         self.preview_stack.addWidget(EmptyState(
             "还没有转换结果", "选择线表后点「开始转换」，MBOM 行会出现在这里。"))
-        self.preview_stack.addWidget(EmptyState(
-            "正在转换…", "正在读取线表、分组并生成看板号。", icon="upload"))
+        self.loading = LoadingState(wrap)
+        self.preview_stack.addWidget(self.loading)
         self.tbl_preview = self._make_table()
         self.preview_stack.addWidget(self.tbl_preview)
         self.tabs.addTab(self.preview_stack, "MBOM 预览")
@@ -669,6 +730,18 @@ class MainWindow(QMainWindow):
             self.cmb_template.addItem(short, t["id"])
             self.cmb_template.setItemData(self.cmb_template.count() - 1, t["name"],
                                           Qt.ItemDataRole.ToolTipRole)
+        try:
+            self.cmb_template.changed.connect(self._on_template_changed)
+        except Exception:
+            pass
+        self._sync_bento_template()
+
+    def _sync_bento_template(self) -> None:
+        if hasattr(self, "lbl_bento_template"):
+            self.lbl_bento_template.setText(self.cmb_template.currentText() or "—")
+
+    def _on_template_changed(self, _text: str) -> None:
+        self._sync_bento_template()
 
     def _install_log_handler(self) -> None:
         self._log_handler = QtLogHandler()
@@ -744,10 +817,18 @@ class MainWindow(QMainWindow):
             b.style().polish(b)
 
     def _first_show_animation(self) -> None:
+        # 只做一次整窗淡入：没有逐卡片/逐区块的二级、三级动画。
         if not animations.animations_enabled():
+            self.setWindowOpacity(1.0)
             return
-        targets = [w for w in self._anim_targets if not w.isHidden()]
-        animations.stagger_fade(targets, gap=50)
+        self.setWindowOpacity(0.0)
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(TOKENS.t_enter)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._enter_anim = anim
+        anim.start()
 
     def _on_tab_changed(self, index: int) -> None:
         return
@@ -764,9 +845,12 @@ class MainWindow(QMainWindow):
 
     def open_file(self, path: str | None = None) -> None:
         if not path:
+            self.raise_()
+            self.activateWindow()
             path, _ = QFileDialog.getOpenFileName(
                 self, "选择线表 Excel", str(Path.home()),
-                "Excel 文件 (*.xls *.xlsx *.xlsm);;所有文件 (*.*)")
+                "Excel 文件 (*.xls *.xlsx *.xlsm);;所有文件 (*.*)",
+                options=QFileDialog.Option.DontUseNativeDialog)
         if not path:
             return
         self.src_path = path
@@ -778,6 +862,13 @@ class MainWindow(QMainWindow):
         self.lbl_file_meta.setText("已选择 · 等待转换")
         self.lbl_import_name.set_full_text(name)
         self.lbl_import_name.setToolTip(path)
+        self.lbl_file_format.setText((Path(path).suffix.upper().lstrip(".") or "XLS")[:5])
+        if hasattr(self, "lbl_bento_tag"):
+            self.lbl_bento_tag.setText("XLS · 已导入")
+            self.lbl_bento_tag.setProperty("kind", "ok")
+            self.lbl_bento_tag.style().unpolish(self.lbl_bento_tag)
+            self.lbl_bento_tag.style().polish(self.lbl_bento_tag)
+        self._sync_bento_template()
         tname = self.cmb_template.itemData(self.cmb_template.currentIndex(),
                                            Qt.ItemDataRole.ToolTipRole) or \
             self.cmb_template.currentText()
@@ -885,6 +976,13 @@ class MainWindow(QMainWindow):
         self.lbl_file_meta.setText("支持 .xls / .xlsx / .xlsm")
         self.lbl_import_name.set_full_text("尚未选择线表文件")
         self.lbl_import_meta.setText("支持 .xls / .xlsx / .xlsm")
+        if hasattr(self, "lbl_file_format"):
+            self.lbl_file_format.setText("XLS")
+        if hasattr(self, "lbl_bento_tag"):
+            self.lbl_bento_tag.setText("等待导入")
+            self.lbl_bento_tag.setProperty("kind", "")
+            self.lbl_bento_tag.style().unpolish(self.lbl_bento_tag)
+            self.lbl_bento_tag.style().polish(self.lbl_bento_tag)
         self.import_stack.setCurrentIndex(0)
         self._reset_result()
         self._update_actions()
@@ -946,7 +1044,10 @@ class MainWindow(QMainWindow):
                 except PointsError as e:
                     QMessageBox.warning(self, "点位表读取失败", str(e))
                     return
-            pipeline = Pipeline(template=template, kanban_lookup=self.db.kanban_lookup,
+            kanban = self.db.kanban_map()
+            pipeline = Pipeline(template=template,
+                                kanban_lookup=lambda level, key: kanban.get(
+                                    (str(level), str(key))),
                                 points=points)
         except Exception as e:
             QMessageBox.critical(self, "配置错误", str(e))
@@ -964,6 +1065,7 @@ class MainWindow(QMainWindow):
         self.lbl_colrange.hide()
         self.progress.show()
         self.progress.set_target(0, 0)
+        self.loading.set_progress(0)
         self.lbl_elapsed.setText("")
         self.lbl_elapsed.hide()
         self._worker = ConvertWorker(pipeline, self.src_path, None, self)
@@ -974,6 +1076,7 @@ class MainWindow(QMainWindow):
 
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.set_target(pct)
+        self.loading.set_progress(pct)
         self.lbl_state.setText(msg)
         self.lbl_status_text.setText(msg)
         self._set_pill("running", "转换中 %d%%" % max(0, min(100, int(pct))))
@@ -1413,7 +1516,18 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         """退出前收尾后台线程，避免 QThread 被销毁时仍在运行导致崩溃。"""
-        threads = [t for t in (self._worker, self._export_worker, self._check_thread)
+        # 后台更新检查可能卡在网络请求上，不应弹窗阻塞退出，直接短等后终止。
+        check = getattr(self, "_check_thread", None)
+        if check is not None and check.isRunning():
+            try:
+                check.wait(400)
+                if check.isRunning():
+                    check.terminate()
+                    check.wait(400)
+            except Exception:
+                pass
+
+        threads = [t for t in (self._worker, self._export_worker)
                    if t is not None and t.isRunning()]
         if threads:
             ret = QMessageBox.question(

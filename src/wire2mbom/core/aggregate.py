@@ -15,6 +15,8 @@ def aggregate(rows: list[dict], rules: dict) -> list[dict]:
                 or ["材料名称", "规格", "颜色", "下料长度_绞合后", "端子1", "端子2"])
     buckets: "collections.OrderedDict[tuple, dict]" = collections.OrderedDict()
     for r in rows:
+        if r.get("_dup"):
+            continue
         key = tuple(str(r.get(k, NULL)) for k in keys)
         b = buckets.get(key)
         if b is None:

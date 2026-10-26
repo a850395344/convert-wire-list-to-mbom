@@ -62,12 +62,12 @@ def test_read_source(parsed):
 # ---------------- 转换/分组
 def test_counts(parsed):
     _meta, _variants, _records, rows, stats = parsed
-    assert len(rows) == 848
-    assert stats["焊点行数"] == 379
-    assert stats["过桥行数"] == 11
+    assert len(rows) == 862          # 大组 × 不同配置集合，按配置组复制
+    assert stats["焊点行数"] == 393
+    assert stats["过桥行数"] == 13
     assert stats["组数"]["压接线"] == 72
-    assert stats["组数"]["双绞压接线"] == 108
-    assert stats["总组数"] == 197
+    assert stats["组数"]["双绞压接线"] == 17
+    assert stats["总组数"] == 105
 
 
 def test_weld_config_groups(parsed):
@@ -100,14 +100,34 @@ def test_weld_config_groups(parsed):
     assert len(b207) == 1 and sum(len(v) for v in b207.values()) == 4
 
 
+def test_config_group_rule(parsed):
+    """大组 + 配置集合规则：CAI1 大组按配置集合拆成 2 个组，不允许只有过桥线的组。"""
+    rows = parsed[3]
+    rules_ = loader.load_rules()
+    cai = [r for r in rows if r["图纸号"] == "CAI1"]
+    assert len(cai) >= 2
+    groups = {group_key(r, rules_) for r in cai}
+    assert len(groups) == 2
+    assert all(g[0] == "双绞压接线" for g in groups)
+    cfg_sets = {tuple(sorted(r.get("_configs") or ())) for r in cai}
+    assert (0, 7) in cfg_sets
+    assert (3, 6) in cfg_sets
+    # 任何一个配置组里都不能全是过桥线
+    by_group = {}
+    for r in rows:
+        if group_key(r, rules_) is not None:
+            by_group.setdefault(group_key(r, rules_), []).append(r)
+    twin_groups = [grp for g, grp in by_group.items() if g[0] == "双绞压接线"]
+    assert all(any(not x.get("_bridge") for x in grp) for grp in twin_groups)
+
+
 def test_bridge_groups(parsed):
     rules_ = loader.load_rules()
     rows = parsed[3]
-    bridges = [r for r in rows if "&" in str(r["焊点代号"])]
-    assert len(bridges) == 11
-    groups = {group_key(r, rules_) for r in bridges}
-    # 过桥线单独成组；双绞压接过桥再按材料/护套区分
-    assert len(groups) == 11
+    bridges = [r for r in rows if "&" in str(r.get("焊点代号") or "")]
+    assert len(bridges) == 13
+    assert all(group_key(r, rules_) is not None for r in bridges)
+
 
 
 def test_note_weld(parsed):
@@ -141,7 +161,7 @@ def test_aggregation(parsed):
     rows = parsed[3]
     rules_ = loader.load_rules()
     agg = aggregate(rows, rules_)
-    assert sum(b["数量"] for b in agg) == len(rows)
+    assert sum(b["数量"] for b in agg) == 848
     assert any(b["数量"] > 1 for b in agg)
 
 
@@ -177,8 +197,8 @@ def test_export(result, tmp_path):
             n_sep += 1
         else:
             n_data += 1
-    assert n_data == 848
-    assert n_sep == 198
+    assert n_data == 862
+    assert n_sep == 106
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65
 
