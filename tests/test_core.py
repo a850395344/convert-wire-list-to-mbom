@@ -254,7 +254,7 @@ def test_ground_grouping_with_points():
     rows, stats = build_rows(meta, variants, records, rules_,
                              PointsTable(ground={x: {} for x in ground}))
     assert len(rows) == 863
-    assert stats["总组数"] == 107
+    assert stats["总组数"] == 106
     ground_rows = [r for r in rows if r.get("_ground_group")]
     assert ground_rows
     # GB01-1 与 GB01-2 精确分开
@@ -267,6 +267,12 @@ def test_ground_grouping_with_points():
     g10 = [r for r in ground_rows if r["焊点代号"] == "GB10"]
     assert len(g10) >= 6
     assert any("BDS240" in str(r.get("备注") or "") for r in g10)
+    # GB11_A / GB11_B 是同一搭铁别名，合并；GB01-1/GB01-2 仍分开
+    g11 = [r for r in ground_rows if "GB11_A" in str(r["焊点代号"])]
+    assert g11 and all("GB11_B" in str(r["焊点代号"]) for r in g11)
+    labels01 = {r["焊点代号"] for r in ground_rows
+                if str(r["焊点代号"]).startswith("GB01-")}
+    assert len(labels01) == 2
     # 全 0 配置行不参与
     assert 287 not in {r.get("_src") for r in rows}
 

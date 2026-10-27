@@ -5,7 +5,9 @@
 - 搭铁点、压接点都是端点，线是连接端点的边；
 - 从搭铁点出发，把所有挂在它上面的压接点补齐；新压接点再补它的线；
 - 只沿「搭铁—压接」扩张，压接—压接过桥保持原规则；
-- 搭铁编号精确匹配；只认用户上传的点位表，不做 GB 前缀兜底；
+- 搭铁编号只认用户上传的点位表，不做 GB 前缀兜底；
+- 单字母后缀（GB08-A、GB11_A/B）视为同一搭铁的别名，节点按 GB08/GB11 合并；
+- 数字后缀（GB01-1、GB01-2）仍按不同搭铁点处理；
 - 大组形成后，按 12 个配置列的回路号集合拆分。
 """
 from __future__ import annotations
@@ -20,6 +22,13 @@ NULL = "-"
 
 def _norm(value) -> str:
     return str(value or "").strip()
+
+
+def _ground_node(label: str) -> str:
+    """搭铁别名归并：GB08-A / GB11_A / GB11_B 归到 GB08 / GB11。"""
+    text = _norm(label).upper()
+    m = re.match(r"^(.*?)[-_]([A-Z])$", text)
+    return m.group(1) if m else text
 
 
 def is_ground_label(label, rules: dict, points=None) -> bool:
@@ -78,7 +87,8 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
         if category(mat, rules) not in scope:
             continue
         grounds, presses = _endpoints(rec, rules, points)
-        nodes = [("G", g) for g in grounds] + [("P", p) for p in presses]
+        node_grounds = sorted({_ground_node(g) for g in grounds})
+        nodes = [("G", g) for g in node_grounds] + [("P", p) for p in presses]
         if not nodes:
             continue
         wires[rec.src_row] = {"rec": rec, "grounds": grounds, "presses": presses,
@@ -86,13 +96,13 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
         for n in nodes:
             by_node[n].add(rec.src_row)
         # 搭铁—压接、搭铁—搭铁连通；压接—压接不在这里扩张
-        for g in grounds:
+        for g in node_grounds:
             for p in presses:
                 edges[("G", g)].add(("P", p))
                 edges[("P", p)].add(("G", g))
-        for i in range(1, len(grounds)):
-            edges[("G", grounds[0])].add(("G", grounds[i]))
-            edges[("G", grounds[i])].add(("G", grounds[0]))
+        for i in range(1, len(node_grounds)):
+            edges[("G", node_grounds[0])].add(("G", node_grounds[i]))
+            edges[("G", node_grounds[i])].add(("G", node_grounds[0]))
 
     seen: set[tuple] = set()
     components: list[dict] = []
@@ -118,7 +128,8 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
         components.append({
             "nodes": sorted(nodes, key=lambda x: (x[0] != "G", x[1])),
             "rows": sorted(row_ids),
-            "grounds": sorted({n[1] for n in nodes if n[0] == "G"}),
+            # 显示仍保留用户表里的原始编号（GB08 / GB08-A / GB11_A / GB11_B）
+            "grounds": sorted({g for s in row_ids for g in wires[s]["grounds"]}),
             "presses": sorted({n[1] for n in nodes if n[0] == "P"}),
         })
     return wires, components
