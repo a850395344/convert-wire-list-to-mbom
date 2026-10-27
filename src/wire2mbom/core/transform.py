@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import collections
+import re
 
 from .models import WireRecord
 from .rules import (cfg_text, classify_material, color_cn, gauge_txt, is_rl,
@@ -20,6 +21,17 @@ from .rules import (cfg_text, classify_material, color_cn, gauge_txt, is_rl,
 from .ground import apply_ground_grouping
 
 NULL = "-"
+
+
+def _tw_sort_key(tw) -> tuple:
+    """绞合线自然排序：TW055 < TW102 < TW3504；没有绞合线的排后面。"""
+    text = str(tw or "").strip().upper()
+    if not text:
+        return (1, "", 0, "")
+    m = re.match(r"([A-Z]*)[-_ ]?(\d+)", text)
+    if m:
+        return (0, m.group(1), int(m.group(2)), text)
+    return (0, text, 0, text)
 
 
 # ---------------------------------------------------------------- 焊点/过桥
@@ -333,6 +345,16 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
             assigned[hit].append(r)
     non_twin = keep_non_twin
 
+    comp_tw: dict[int, str] = {}
+    for r in twin_rows:
+        cid = src_comp.get(r.get("_src"))
+        tw = str(r.get("_tw") or "")
+        if cid is None or not tw:
+            continue
+        old = comp_tw.get(cid)
+        if old is None or _tw_sort_key(tw) < _tw_sort_key(old):
+            comp_tw[cid] = tw
+
     all_group_rows = list(twin_rows)
     for rs in assigned.values():
         all_group_rows.extend(rs)
@@ -351,6 +373,7 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                     continue
                 nr = dict(r)
                 nr["_grp_key"] = ("双绞压接线", cid, cfg_idx)
+                nr["_grp_tw"] = comp_tw.get(cid, "")
                 nr["_configs"] = cfg_idx
                 nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
                 # 同一根线只在第一次出现时计入物料汇总
@@ -373,8 +396,11 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
         if r.get("_grp_key"):
             g = r["_grp_key"]
             gcat = str(g[0])
-            return (order.get(gcat, order.get(cat0, 99)), 0, g,
-                    str(r.get("材料名称") or ""), str(r.get("焊点代号") or ""), r["_src"])
+            gtw = str(r.get("_grp_tw") or "")
+            rtw = str(r.get("_tw") or "")
+            return (order.get(gcat, order.get(cat0, 99)), 0, _tw_sort_key(gtw), g,
+                    _tw_sort_key(rtw), str(r.get("材料名称") or ""),
+                    str(r.get("焊点代号") or ""), r["_src"])
         # 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
         if r.get("_shield_mc") or cat0 == "屏蔽层引线":
             g = group_key(r, rules)

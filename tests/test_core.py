@@ -332,3 +332,27 @@ def test_twin_press_merge(parsed):
     assert any(r["材料名称"].startswith("双绞压接线") for r in hit)
     assert any(r["材料名称"] == "压接线" for r in hit)
 
+def test_twin_sort_by_tw(parsed):
+    """双绞组按绞合线自然排序，不按源表位置号；同 TW 连续。"""
+    rows = parsed[3]
+    rules_ = loader.load_rules()
+    twin = [r for r in rows if group_key(r, rules_) and group_key(r, rules_)[0] == "双绞压接线"]
+    assert twin
+    # 组顺序按每组最小绞合线自然排序
+    seen = []
+    for r in twin:
+        g = group_key(r, rules_)
+        gt = r.get("_grp_tw")
+        if not seen or seen[-1][0] != g:
+            seen.append((g, gt))
+    nums = [int("".join(ch for ch in str(tw) if ch.isdigit()) or 0) for _g, tw in seen]
+    assert nums == sorted(nums), seen
+    # 组内同 TW 连续，且 TW 递增
+    for _g, _tw in seen:
+        members = [r for r in twin if group_key(r, rules_) == _g]
+        tws = [str(r.get("_tw") or "") for r in members]
+        # 去掉空 TW（双绞点上的普通压接线）后检查相邻
+        nonempty = [x for x in tws if x]
+        nums = [int("".join(c for c in x if c.isdigit()) or 0) for x in nonempty]
+        assert nums == sorted(nums), nonempty
+
