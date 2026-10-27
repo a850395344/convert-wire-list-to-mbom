@@ -220,6 +220,14 @@ powershell -ExecutionPolicy Bypass -File packaging\build_nuitka.ps1
 
 > 打包脚本最后会**删除发布目录里的 `config\updater.local.json`**（令牌不进发布包）。
 
+## 10.1 版本号规则
+
+版本号统一为 `MAJOR.MINOR.PATCH`，每一段只取 **0–9**：
+
+- `1.3.9` 之后是 `1.4.0`，不是 `1.3.10`；
+- `1.4.9` 之后是 `1.5.0`；
+- 发版前同步 `version.py`、`pyproject.toml`、`packaging/version_info.txt` 和安装器版本号。
+
 ## 11. 在线更新（Gitee Release）
 
 - 主程序启动时（可在设置里关）调用 Gitee API 检查最新 Release：
