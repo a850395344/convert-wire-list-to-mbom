@@ -5,9 +5,8 @@
 - 搭铁点、压接点都是端点，线是连接端点的边；
 - 从搭铁点出发，把所有挂在它上面的压接点补齐；新压接点再补它的线；
 - 只沿「搭铁—压接」扩张，压接—压接过桥保持原规则；
-- 搭铁编号只认用户上传的点位表，不做 GB 前缀兜底；
-- 单字母后缀（GB08-A、GB11_A/B）视为同一搭铁的别名，节点按 GB08/GB11 合并；
-- 数字后缀（GB01-1、GB01-2）仍按不同搭铁点处理；
+- 搭铁编号精确匹配；只认用户上传的点位表，不做 GB 前缀兜底；
+- 只有编号完全相同才共用同一搭铁节点；不同编号只能通过共同压接点连通；
 - 大组形成后，按 12 个配置列的回路号集合拆分。
 """
 from __future__ import annotations
@@ -22,13 +21,6 @@ NULL = "-"
 
 def _norm(value) -> str:
     return str(value or "").strip()
-
-
-def _ground_node(label: str) -> str:
-    """搭铁别名归并：GB08-A / GB11_A / GB11_B 归到 GB08 / GB11。"""
-    text = _norm(label).upper()
-    m = re.match(r"^(.*?)[-_]([A-Z])$", text)
-    return m.group(1) if m else text
 
 
 def is_ground_label(label, rules: dict, points=None) -> bool:
@@ -87,7 +79,7 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
         if category(mat, rules) not in scope:
             continue
         grounds, presses = _endpoints(rec, rules, points)
-        node_grounds = sorted({_ground_node(g) for g in grounds})
+        node_grounds = sorted(set(grounds))
         nodes = [("G", g) for g in node_grounds] + [("P", p) for p in presses]
         if not nodes:
             continue
