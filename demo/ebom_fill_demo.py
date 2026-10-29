@@ -41,8 +41,8 @@ from wire2mbom.core.rules import is_rl  # noqa: E402
 
 DEFAULT_EBOM = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_EBOM-汇总.xlsx")
 DEFAULT_SRC = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_回路表.xls")
-DEFAULT_OUT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM填充_MBOM模板.xlsx"
-DEFAULT_REPORT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM匹配报告.xlsx"
+DEFAULT_OUT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM填充_MBOM模板_最终.xlsx"
+DEFAULT_REPORT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM匹配报告_最终.xlsx"
 
 
 def _text(value) -> str:
@@ -125,8 +125,10 @@ def enrich(result, maps: dict) -> dict:
         "连接器端子Jetty缺失": 0,
         "雨塞Jetty已填": 0,
         "雨塞Jetty缺失": 0,
-        "焊点工艺已填": 0,
-        "焊点工艺缺失": 0,
+        "处理方式已填": 0,
+        "处理方式缺失": 0,
+        "绝缘方式已填": 0,
+        "绝缘方式缺失": 0,
         "工艺冲突": [],
         "缺失端子点": {},
         "缺失连接器端子": [],
@@ -184,34 +186,47 @@ def enrich(result, maps: dict) -> dict:
                         "护套": row.get("护套" + side), "雨塞": seal,
                     })
 
-        # 3) 焊点工艺：只对 R/L 端；两侧都有时优先收缩管
-        procs = []
+        # 3) 压接点处理方式 = 该压接点的 EBOM 端子；绝缘方式 = EBOM 收缩管/胶带
+        point_terms = []
+        point_procs = []
         for side in ("1", "2"):
             if not is_point_end(row, side):
                 continue
             point = _norm(row.get("护套" + side))
+            t = maps["terminal_by_point"].get(point)
+            if t:
+                point_terms.append((side, point, t))
             p = maps["process_by_point"].get(point)
             if p:
-                procs.append((side, point, p))
-            else:
-                stats["焊点工艺缺失"] += 1
-        if procs:
-            shrink = [p for p in procs if p[2]["kind"] == "shrink"]
-            _side, _point, p = shrink[0] if shrink else procs[0]
-            row["处理方式"] = "收缩管（防水）" if p["kind"] == "shrink" else "胶带（防尘）"
-            row["处理方式Jetty码"] = p["jetty"] or "-"
+                point_procs.append((side, point, p))
+
+        if point_terms:
+            _side, _point, t = point_terms[0]
+            row["处理方式"] = t["spn"] or "-"
+            row["处理方式Jetty码"] = t["jetty"] or "-"
+            stats["处理方式已填"] += 1
+        else:
+            if any(is_point_end(row, s) for s in ("1", "2")):
+                stats["处理方式缺失"] += 1
+
+        if point_procs:
+            shrink = [p for p in point_procs if p[2]["kind"] == "shrink"]
+            _side, _point, p = shrink[0] if shrink else point_procs[0]
             row["绝缘方式"] = p["spn"] or "-"
             row["绝缘方式Jetty码"] = p["jetty"] or "-"
-            stats["焊点工艺已填"] += 1
-            kinds = sorted({x[2]["kind"] for x in procs})
+            stats["绝缘方式已填"] += 1
+            kinds = sorted({x[2]["kind"] for x in point_procs})
             if len(kinds) > 1:
                 stats["工艺冲突"].append({
                     "回路号": row.get("图纸号"),
                     "源表行": row.get("_src"),
-                    "压接点": "、".join(x[1] for x in procs),
+                    "压接点": "、".join(x[1] for x in point_procs),
                     "工艺": "、".join(kinds),
                     "采用": p["kind"],
                 })
+        else:
+            if any(is_point_end(row, s) for s in ("1", "2")):
+                stats["绝缘方式缺失"] += 1
     return stats
 
 
@@ -233,8 +248,10 @@ def write_report(path: Path, result, stats: dict, maps: dict):
         ("连接器端子Jetty缺失", stats["连接器端子Jetty缺失"]),
         ("雨塞Jetty已填", stats["雨塞Jetty已填"]),
         ("雨塞Jetty缺失", stats["雨塞Jetty缺失"]),
-        ("焊点工艺已填", stats["焊点工艺已填"]),
-        ("焊点工艺缺失", stats["焊点工艺缺失"]),
+        ("处理方式(压接点端子)已填", stats["处理方式已填"]),
+        ("处理方式(压接点端子)缺失", stats["处理方式缺失"]),
+        ("绝缘方式(收缩管/胶带)已填", stats["绝缘方式已填"]),
+        ("绝缘方式(收缩管/胶带)缺失", stats["绝缘方式缺失"]),
         ("工艺冲突行", len(stats["工艺冲突"])),
     ]
     for row in rows:
@@ -280,9 +297,10 @@ def write_report(path: Path, result, stats: dict, maps: dict):
         ("压接/搭铁端子", "护套1/2 → EBOM 图纸号，取「端子」行；端子=SPN，Jetty码=Jetty No."),
         ("连接器端子", "已有端子型号 → (护套, 端子) 匹配 EBOM「端子」行，只补 Jetty"),
         ("雨塞", "已有雨塞型号 → (护套, 雨塞) 匹配 EBOM「防水塞」行，补 Jetty"),
-        ("焊点工艺", "孔位=R/L → 护套 → EBOM「收缩管」/「胶带」行"),
-        ("处理方式", "收缩管（防水）/ 胶带（防尘）"),
-        ("绝缘方式", "EBOM SPN(生产)；Jetty码为同一行 Jetty No.(生产)"),
+        ("处理方式", "压接点 → EBOM「端子」行：SPN(生产)"),
+        ("处理方式Jetty码", "压接点 → EBOM「端子」行：Jetty No.(生产)"),
+        ("绝缘方式", "孔位=R/L 或搭铁端 → 护套 → EBOM「收缩管」/「胶带」：SPN(生产)"),
+        ("绝缘方式Jetty码", "同上行 Jetty No.(生产)"),
         ("冲突", "同一行两个压接点工艺不同，优先收缩管；详见「工艺冲突」"),
     ]
     ws4.append(["项目", "口径"])
