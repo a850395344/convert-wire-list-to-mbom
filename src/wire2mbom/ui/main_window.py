@@ -22,8 +22,9 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import (QEasingCurve, QObject, QPropertyAnimation, QTimer, Qt,
-                            QThread, QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPalette, QShortcut
+                            QThread, QUrl, QVariantAnimation, Signal)
+from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QKeySequence, QPalette,
+                           QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -101,6 +102,8 @@ class MainWindow(QMainWindow):
         self._worker = None
         self._export_worker = None
         self._check_thread = None
+        self._latest_info = None
+        self._latest_checking = False
         self._anim_targets: list[QWidget] = []
         self._last_export = ""
 
@@ -129,19 +132,23 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget(self)
         central.setObjectName("Root")
-        root = QHBoxLayout(central)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        content = QWidget(central)
+        root = QHBoxLayout(content)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-
         root.addWidget(self._build_rail())
         self.sidebar = self._build_sidebar()
         root.addWidget(self.sidebar)
         root.addWidget(self._build_main(), 1)
         self.right_panel = self._build_right_panel()
         root.addWidget(self.right_panel)
+        outer.addWidget(content, 1)
+        outer.addWidget(self._build_footer(central))
         self.setCentralWidget(central)
-
-        self._build_statusbar()
         self._install_shortcuts()
 
     # ---------------- 图标栏
@@ -698,6 +705,173 @@ class MainWindow(QMainWindow):
         lay.addWidget(export_card)
         self._anim_targets.append(export_card)
         return panel
+
+    # ---------------- 底部信息栏
+    def _build_footer(self, parent) -> QWidget:
+        cfg = loader.load_updater()
+        self._repo_url = "https://gitee.com/%s/%s" % (
+            cfg.get("owner") or "yangchenzhao1", cfg.get("repo") or "convert-wire-list-to-mbom")
+        footer = QWidget(parent)
+        footer.setObjectName("AppFooter")
+        footer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        footer.setFixedHeight(68)
+        fl = QVBoxLayout(footer)
+        fl.setContentsMargins(18, 5, 18, 4)
+        fl.setSpacing(1)
+
+        # 第一行：署名 + Gitee + 当前/最新版本 + 下载
+        row1 = QHBoxLayout()
+        row1.setSpacing(6)
+        row1.addStretch(1)
+        sign = QLabel("Dream", footer)
+        sign.setObjectName("FooterSign")
+        row1.addWidget(sign)
+        row1.addWidget(QLabel("·", footer))
+        tag = QLabel("线表转 MBOM", footer)
+        tag.setObjectName("FooterMuted")
+        row1.addWidget(tag)
+        row1.addWidget(QLabel("|", footer))
+        gitee = QPushButton("Gitee 开源", footer)
+        gitee.setObjectName("FooterLink")
+        gitee.setCursor(Qt.CursorShape.PointingHandCursor)
+        gitee.setToolTip(self._repo_url)
+        gitee.clicked.connect(lambda: self._open_url(self._repo_url))
+        row1.addWidget(gitee)
+        row1.addWidget(QLabel("|", footer))
+        self.lbl_footer_current = QLabel("当前 v%s" % __version__, footer)
+        self.lbl_footer_current.setObjectName("FooterMuted")
+        row1.addWidget(self.lbl_footer_current)
+        row1.addWidget(QLabel("|", footer))
+        self.btn_footer_latest = QPushButton("最新 检测中…", footer)
+        self.btn_footer_latest.setObjectName("FooterLink")
+        self.btn_footer_latest.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_footer_latest.setToolTip("点击重新检测最新版本")
+        self.btn_footer_latest.clicked.connect(lambda: self._start_footer_check())
+        row1.addWidget(self.btn_footer_latest)
+        row1.addWidget(QLabel("|", footer))
+        self.btn_footer_download = QPushButton("下载最新版", footer)
+        self.btn_footer_download.setObjectName("FooterLink")
+        self.btn_footer_download.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_footer_download.setToolTip("下载最新 exe，并打开对应 Release")
+        self.btn_footer_download.clicked.connect(self._footer_download)
+        row1.addWidget(self.btn_footer_download)
+        row1.addWidget(QLabel("|", footer))
+        self.btn_footer_release = QPushButton("Release", footer)
+        self.btn_footer_release.setObjectName("FooterLink")
+        self.btn_footer_release.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_footer_release.setToolTip("打开最新 Release")
+        self.btn_footer_release.clicked.connect(self._footer_open_release)
+        row1.addWidget(self.btn_footer_release)
+        row1.addStretch(1)
+        fl.addLayout(row1)
+
+        # 第二行：转换状态 + 行/错误/警告
+        row2 = QHBoxLayout()
+        row2.setSpacing(6)
+        row2.addStretch(1)
+        self.lbl_status_text = QLabel("就绪", footer)
+        self.lbl_status_text.setObjectName("FooterMuted")
+        row2.addWidget(self.lbl_status_text)
+        row2.addWidget(QLabel("·", footer))
+        self.lbl_counts = QLabel("行 0 ｜ 错误 0 ｜ 警告 0", footer)
+        self.lbl_counts.setObjectName("FooterMuted")
+        row2.addWidget(self.lbl_counts)
+        row2.addStretch(1)
+        fl.addLayout(row2)
+
+        # 第三行：版权 + 完整开源地址
+        row3 = QHBoxLayout()
+        row3.setSpacing(6)
+        row3.addStretch(1)
+        copy = QLabel("Copyright © 2026 Dream · GPL-3.0-only · 本地处理，数据不上传", footer)
+        copy.setObjectName("FooterMuted")
+        row3.addWidget(copy)
+        row3.addWidget(QLabel("·", footer))
+        repo = QPushButton("gitee.com/yangchenzhao1/convert-wire-list-to-mbom", footer)
+        repo.setObjectName("FooterLink")
+        repo.setCursor(Qt.CursorShape.PointingHandCursor)
+        repo.setToolTip(self._repo_url)
+        repo.clicked.connect(lambda: self._open_url(self._repo_url))
+        row3.addWidget(repo)
+        row3.addStretch(1)
+        fl.addLayout(row3)
+        return footer
+
+    @staticmethod
+    def _open_url(url: str) -> None:
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
+
+    def _start_footer_check(self) -> None:
+        cfg = loader.load_updater()
+        if not cfg.get("check_on_start", True):
+            self._latest_checking = True
+            self._refresh_footer(checking=True)
+        self._maybe_check_update(force=True)
+
+    def _refresh_footer(self, info=None, checking: bool = False) -> None:
+        if not hasattr(self, "lbl_footer_current"):
+            return
+        self.lbl_footer_current.setText("当前 v%s" % __version__)
+        if checking or self._latest_checking:
+            self.btn_footer_latest.setText("最新 检测中…")
+            self.btn_footer_latest.setStyleSheet("")
+            return
+        info = info if info is not None else self._latest_info
+        if not info:
+            self.btn_footer_latest.setText("最新 未获取")
+            self.btn_footer_download.setText("下载最新版")
+            return
+        if info.get("no_release"):
+            self.btn_footer_latest.setText("最新 暂无 Release")
+            self.btn_footer_download.setText("下载最新版")
+            return
+        latest = info.get("version") or "-"
+        self.btn_footer_latest.setText("最新 v%s" % latest)
+        from ..updater.gitee import is_newer
+        newer = is_newer(latest, __version__)
+        if newer:
+            self.btn_footer_latest.setStyleSheet("color:%s;font-weight:600;" % TOKENS.primary)
+            self.btn_footer_download.setText("下载最新版")
+            self.btn_footer_download.setToolTip("下载 v%s exe，并打开 Release" % latest)
+        else:
+            self.btn_footer_latest.setStyleSheet("color:%s;" % TOKENS.success)
+            self.btn_footer_download.setText("下载最新版")
+            self.btn_footer_download.setToolTip("下载最新 exe，并打开对应 Release")
+
+    def _footer_check_timeout(self) -> None:
+        if self._latest_checking:
+            self._latest_checking = False
+            self.btn_footer_latest.setText("最新 检测失败，点击重试")
+            self.btn_footer_latest.setStyleSheet("color:%s;" % TOKENS.text_tertiary)
+
+    def _release_url(self, info=None) -> str:
+        info = info if info is not None else self._latest_info
+        if info and info.get("html_url"):
+            return info["html_url"]
+        if info and info.get("tag"):
+            return self._repo_url + "/releases/tag/" + str(info["tag"])
+        return self._repo_url + "/releases/latest"
+
+    def _footer_open_release(self) -> None:
+        self._open_url(self._release_url())
+
+    def _footer_download(self) -> None:
+        info = self._latest_info
+        if not info:
+            self._maybe_check_update(force=True)
+            Toast.show_toast(self, "正在检测最新版本，请稍后再点一次", "info")
+            return
+        exe = info.get("exe_url") or ""
+        release = self._release_url(info)
+        if not exe:
+            self._open_url(release)
+            Toast.show_toast(self, "该版本没有 exe 资产，已打开 Release", "warn")
+            return
+        self._open_url(exe)
+        if release:
+            QTimer.singleShot(250, lambda: self._open_url(release))
+        Toast.show_toast(self, "正在打开最新版下载与 Release", "ok")
 
     # ---------------- 状态栏
     def _build_statusbar(self) -> None:
@@ -1456,6 +1630,9 @@ class MainWindow(QMainWindow):
         from ..updater.gitee import check_latest, is_newer
         cfg = loader.load_updater()
         info = check_latest(cfg)
+        self._latest_checking = False
+        self._latest_info = info
+        self._refresh_footer(info)
         if not info:
             if manual:
                 Toast.show_toast(self, "检查更新失败（网络或仓库配置问题），详见日志", "error")
@@ -1552,9 +1729,10 @@ class MainWindow(QMainWindow):
         log.info("单文件版更新：已启动更新器，主程序退出")
         QApplication.instance().quit()
 
-    def _maybe_check_update(self) -> None:
+    def _maybe_check_update(self, force: bool = False) -> None:
         cfg = loader.load_updater()
-        if not cfg.get("check_on_start", True):
+        if not force and not cfg.get("check_on_start", True):
+            self._refresh_footer()
             return
 
         class _CheckThread(QThread):
@@ -1569,18 +1747,24 @@ class MainWindow(QMainWindow):
 
         if getattr(self, "_check_thread", None) is not None and self._check_thread.isRunning():
             return
+        self._latest_checking = True
+        self._refresh_footer(checking=True)
         self._check_thread = _CheckThread(self)
 
         def on_done(info):
+            self._latest_checking = False
+            self._latest_info = info
+            self._refresh_footer(info)
             if not info or info.get("no_release"):
                 return
             from ..updater.gitee import is_newer
             if is_newer(info["version"], loader.current_version()):
-                Toast.show_toast(self, "发现新版本 v%s，可在设置里升级" % info["version"],
+                Toast.show_toast(self, "发现新版本 v%s，可点底部「下载最新版」" % info["version"],
                                  "info", 4200)
 
         self._check_thread.done.connect(on_done)
         self._check_thread.start()
+        QTimer.singleShot(12000, self._footer_check_timeout)
 
     def show_history(self) -> None:
         dlg = QDialog(self)

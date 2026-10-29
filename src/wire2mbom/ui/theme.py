@@ -315,6 +315,18 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
 /* ---------- 状态栏 ---------- */
+QWidget#AppFooter {{
+    background: {t.surface_alt};
+    border-top: 1px solid {t.border};
+}}
+QWidget#AppFooter QLabel {{ color: {t.text_tertiary}; font-size: {t.fs_micro}px; }}
+QLabel#FooterSign {{ color: {t.primary}; font-size: 12px; font-weight: 700; }}
+QLabel#FooterMuted {{ color: {t.text_tertiary}; font-size: {t.fs_micro}px; }}
+QPushButton#FooterLink {{
+    background: transparent; border: none; color: {t.text_secondary};
+    padding: 0 2px; font-size: {t.fs_micro}px;
+}}
+QPushButton#FooterLink:hover {{ color: {t.primary}; text-decoration: underline; }}
 QStatusBar {{ background: {t.bg}; border-top: 1px solid {t.border};
               color: {t.text_secondary}; font-size: {t.fs_small}px; }}
 QStatusBar::item {{ border: none; }}
