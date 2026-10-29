@@ -7,7 +7,7 @@
 
 #define MyAppName "线表转 MBOM"
 #define MyAppNameEn "wire2mbom"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.5.0"
 #define MyAppPublisher "Wire2MBOM"
 #define MyAppExeName "wire2mbom.exe"
 

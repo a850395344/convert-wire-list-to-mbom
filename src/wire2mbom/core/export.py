@@ -213,6 +213,7 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
     ws3 = wb.create_sheet(names.get("notes", "生成说明"))
     st = result.stats
     gs = st.get("组数", {})
+    ebom = st.get("ebom") or {}
     lines = [
         ("数据源", os.path.basename(result.src_path)),
         ("模板", result.template_id),
@@ -257,8 +258,14 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
                      gs.get("铝线", 0), gs.get("搭铁", 0), st.get("总组数", 0))),
         ("看板号", "1~4 列：%s" % ("按地址系统数据填" if rules.get("kanban", {}).get("address_data_present")
                                  else "占位码（缺导线地址系统数据，不可直接投产）")),
-        ("Jetty 码", "6 列均 '-'（缺物料主数据）"),
-        ("焊点工艺", "处理方式/绝缘方式 '-'（缺焊点工艺：中压端子型号、超声波焊接、胶带/热缩管）"),
+        ("Jetty 码", ("已用 EBOM 补连接器端子/雨塞 Jetty" if ebom else
+                     "6 列均 '-'（缺物料主数据）")),
+        ("焊点工艺", ("已用 EBOM 补处理方式/绝缘方式" if ebom else
+                  "处理方式/绝缘方式 '-'（缺焊点工艺：中压端子型号、超声波焊接、胶带/热缩管）")),
+        ("EBOM 补全", ("压接端端子 %d 处；连接器 Jetty %d；雨塞 Jetty %d；处理方式 %d；绝缘方式 %d"
+                    % (ebom.get("压接端端子已填", 0), ebom.get("连接器端子Jetty已填", 0),
+                       ebom.get("雨塞Jetty已填", 0), ebom.get("处理方式已填", 0),
+                       ebom.get("绝缘方式已填", 0))) if ebom else "-"),
         ("压接类型 / 送料工序 / lose率", "'-'（缺工艺与工位信息）"),
         ("线束型号/线束型号Jetty码", "'-'（缺产品清单）"),
         ("", ""),

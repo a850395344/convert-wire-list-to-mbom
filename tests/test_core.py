@@ -364,3 +364,61 @@ def test_twin_sort_by_tw(parsed):
         nums = [int("".join(c for c in x if c.isdigit()) or 0) for x in nonempty]
         assert nums == sorted(nums), nonempty
 
+def test_ebom_ignores_columns_after_w(tmp_path):
+    """EBOM 只读 A..W，W 后面的配置列/假数据不能进来。"""
+    from openpyxl import Workbook
+    from wire2mbom.core.ebom import load_ebom
+
+    wb = Workbook(); ws = wb.active; ws.title = "EBOM"
+    ws.append(["E-BOM"]); ws.append([])
+    ws.append(["材料名称/Part Name", "图纸号/Drawing ID", "捷翼号/Jetty No.(生产)",
+               "厂家号/SPN(生产）", "厂家/Supplier(生产）"])
+    ws.append(["端子", "BDS001", "1TM-00001", "TM-0001", "某厂"])
+    # X 列（24）之后的假端子，不应被读到
+    ws.cell(4, 24, "假端子")
+    ws.cell(4, 25, "BDS999")
+    ws.cell(4, 26, "1TM-99999")
+    ws.cell(4, 27, "FAKE")
+    path = tmp_path / "ebom.xlsx"; wb.save(path)
+
+    maps = load_ebom(path)
+    assert "BDS001" in maps.terminal_by_point
+    assert "BDS999" not in maps.terminal_by_point
+    assert maps.rows == 1
+
+
+def test_ebom_enrich_press_ground():
+    """处理方式只给 BDS 压接钉；搭铁不填处理方式；绝缘方式走胶带/收缩管 SPN。"""
+    from wire2mbom.core.ebom import EbomMaps, enrich_rows
+
+    maps = EbomMaps()
+    maps.terminal_by_point = {
+        "BDS1": {"spn": "TM-PRESS", "jetty": "1TM-PRESS"},
+        "GB1": {"spn": "TM-GROUND", "jetty": "1TM-GROUND"},
+    }
+    maps.process_by_point = {
+        "BDS1": {"part": "胶带", "kind": "tape", "spn": "TAPE-SPN", "jetty": "1TP-TAPE"},
+        "GB1": {"part": "收缩管", "kind": "shrink", "spn": "SHINK-SPN", "jetty": "1ST-SHINK"},
+    }
+    rows = [
+        {"图纸号": "P1", "护套1": "BDS1", "孔位1": "R", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "BD9", "孔位2": "1", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "处理方式": "-", "处理方式Jetty码": "-", "_src": 1},
+        {"图纸号": "G1", "护套1": "GB1", "孔位1": "1", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "BD9", "孔位2": "1", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "处理方式": "-", "处理方式Jetty码": "-", "_src": 2},
+    ]
+    stats = enrich_rows(rows, loader.load_rules(), maps)
+    press, ground = rows
+    assert press["处理方式"] == "TM-PRESS"
+    assert press["处理方式Jetty码"] == "1TM-PRESS"
+    assert press["绝缘方式"] == "TAPE-SPN"
+    assert press["绝缘方式Jetty码"] == "1TP-TAPE"
+    assert ground["处理方式"] == "-"
+    assert ground["处理方式Jetty码"] == "-"
+    assert ground["端子1"] == "TM-GROUND"
+    assert ground["绝缘方式"] == "SHINK-SPN"
+    assert stats["处理方式已填"] == 1
+

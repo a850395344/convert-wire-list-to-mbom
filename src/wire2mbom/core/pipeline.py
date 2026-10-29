@@ -12,6 +12,7 @@ from pathlib import Path
 from ..config import loader
 from .aggregate import aggregate
 from .coding import KanbanCoder
+from .ebom import enrich_rows
 from .export import export_mbom
 from .models import ConvertResult, Issue
 from .reader import ReaderError, WireListReader
@@ -26,11 +27,12 @@ NULL = "-"
 
 class Pipeline:
     def __init__(self, rules: dict | None = None, template: dict | None = None,
-                 kanban_lookup=None, points=None):
+                 kanban_lookup=None, points=None, ebom=None):
         self.rules = rules or loader.load_rules()
         self.template = template or loader.load_template()
         self.kanban_lookup = kanban_lookup
         self.points = points
+        self.ebom = ebom
 
     # ------------------------------------------------------------ 主入口
     def run(self, src_path: str | Path, out_path: str | Path | None = None,
@@ -56,6 +58,10 @@ class Pipeline:
 
             step(25, "转换与分组…")
             rows, stats = build_rows(meta, variants, records, self.rules, self.points)
+            if self.ebom is not None:
+                step(45, "EBOM 补端子 / 工艺…")
+                stats["ebom"] = enrich_rows(rows, self.rules, self.ebom)
+                log.info("EBOM 补全：%s", stats["ebom"].get("压接端端子已填", 0))
             log.info("转换完成：%d 输出行", len(rows))
 
             step(55, "合压端子处理…")

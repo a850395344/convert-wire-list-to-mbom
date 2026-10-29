@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
 
 from ..config import loader
 from ..core.pipeline import Pipeline
+from ..core.ebom import EbomError, load_ebom
 from ..core.points import PointsError, load_points, write_template
 from ..storage.db import Database
 from ..version import APP_TITLE, __version__
@@ -94,6 +95,8 @@ class MainWindow(QMainWindow):
         self.result = None
         self.src_path = ""
         self.points_path = ""
+        self.ebom_path = ""
+        self.ebom_maps = None
         self._worker = None
         self._export_worker = None
         self._check_thread = None
@@ -453,6 +456,31 @@ class MainWindow(QMainWindow):
         self.btn_points_clear.hide()
         pr.addWidget(self.btn_points_clear)
         card_lay.addWidget(points_row)
+
+        # EBOM（可选）：补压接端子 / 雨塞 / 焊点工艺
+        ebom_row = QWidget(self.import_card)
+        ebom_row.setObjectName("PointsRow")
+        ebom_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        er = QHBoxLayout(ebom_row)
+        er.setContentsMargins(22, 12, 22, 14)
+        er.setSpacing(8)
+        er.addWidget(icon_label("pin", TOKENS.success, 17, ebom_row))
+        el = QLabel("EBOM（可选 · 补端子/工艺）", ebom_row)
+        el.setStyleSheet("font-size:%dpx;font-weight:600;" % TOKENS.fs_small)
+        er.addWidget(el)
+        self.lbl_ebom = ElidedLabel("未上传 · 上传后自动补端子和焊点工艺", ebom_row)
+        self.lbl_ebom.setObjectName("CardHint")
+        er.addWidget(self.lbl_ebom, 1)
+        self.btn_ebom_up = QPushButton("上传 EBOM", ebom_row)
+        self.btn_ebom_up.setObjectName("Secondary")
+        self.btn_ebom_up.clicked.connect(self.upload_ebom)
+        er.addWidget(self.btn_ebom_up)
+        self.btn_ebom_clear = QPushButton("清除", ebom_row)
+        self.btn_ebom_clear.setObjectName("Ghost")
+        self.btn_ebom_clear.clicked.connect(self.clear_ebom)
+        self.btn_ebom_clear.hide()
+        er.addWidget(self.btn_ebom_clear)
+        card_lay.addWidget(ebom_row)
 
         foot = QHBoxLayout()
         foot.setSpacing(12)
@@ -838,7 +866,10 @@ class MainWindow(QMainWindow):
         """拖入文件：文件名含“点位”当点位表，否则当线表。"""
         if not path:
             return
-        if "点位" in Path(path).stem:
+        name = Path(path).stem
+        if "EBOM" in name.upper():
+            self._set_ebom(path)
+        elif "点位" in name:
             self._set_points(path)
         else:
             self.open_file(path)
@@ -962,6 +993,8 @@ class MainWindow(QMainWindow):
 
     def clear_points(self) -> None:
         self.points_path = ""
+        self.ebom_path = ""
+        self.ebom_maps = None
         self.lbl_points.set_full_text("未上传 · 上传后才能识别搭铁并参与分组")
         self.lbl_points.setToolTip("")
         self.btn_points_clear.hide()
@@ -970,6 +1003,56 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         Toast.show_toast(self, "已清除点位表", "info")
+
+    def upload_ebom(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择 EBOM", str(Path.home()),
+            "Excel 文件 (*.xlsx *.xlsm);;所有文件 (*.*)")
+        if path:
+            self._set_ebom(path)
+
+    def _set_ebom(self, path: str) -> None:
+        self.lbl_ebom.set_full_text("读取中…")
+        self.lbl_status_text.setText("正在读取 EBOM：%s" % Path(path).name)
+        try:
+            maps = load_ebom(path)
+        except EbomError as e:
+            self.lbl_ebom.set_full_text("未上传 · 上传后自动补端子和焊点工艺")
+            self.lbl_status_text.setText("EBOM 读取失败：%s" % str(e).splitlines()[0])
+            log.warning("EBOM 读取失败：%s", e)
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("EBOM 读取失败")
+            box.setText("这份 EBOM 没能识别，请检查表头和列：")
+            box.setInformativeText(str(e))
+            box.setDetailedText("文件：%s" % path)
+            box.raise_()
+            box.activateWindow()
+            box.exec()
+            return
+        self.ebom_path = path
+        self.ebom_maps = maps
+        self.lbl_ebom.set_full_text("%s · %s" % (Path(path).name, maps.summary()))
+        self.lbl_ebom.setToolTip(path)
+        self.btn_ebom_clear.show()
+        try:
+            self.db.set_setting("ebom.path", path)
+        except Exception:
+            pass
+        Toast.show_toast(self, "EBOM 已加载：%s" % maps.summary(), "ok")
+        log.info("EBOM：%s（%s）", path, maps.summary())
+
+    def clear_ebom(self) -> None:
+        self.ebom_path = ""
+        self.ebom_maps = None
+        self.lbl_ebom.set_full_text("未上传 · 上传后自动补端子和焊点工艺")
+        self.lbl_ebom.setToolTip("")
+        self.btn_ebom_clear.hide()
+        try:
+            self.db.set_setting("ebom.path", "")
+        except Exception:
+            pass
+        Toast.show_toast(self, "已清除 EBOM", "info")
 
     def clear_file(self) -> None:
         self.src_path = ""
@@ -1045,11 +1128,19 @@ class MainWindow(QMainWindow):
                 except PointsError as e:
                     QMessageBox.warning(self, "点位表读取失败", str(e))
                     return
+            ebom = self.ebom_maps
+            if self.ebom_path and ebom is None:
+                try:
+                    ebom = load_ebom(self.ebom_path)
+                    self.ebom_maps = ebom
+                except EbomError as e:
+                    QMessageBox.warning(self, "EBOM 读取失败", str(e))
+                    return
             kanban = self.db.kanban_map()
             pipeline = Pipeline(template=template,
                                 kanban_lookup=lambda level, key: kanban.get(
                                     (str(level), str(key))),
-                                points=points)
+                                points=points, ebom=ebom)
         except Exception as e:
             QMessageBox.critical(self, "配置错误", str(e))
             return

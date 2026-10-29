@@ -82,8 +82,10 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
             issues.append(_issue("warn", "OUT_焊点方向", "焊点方向为空", row.get("_src"), "焊点方向"))
         if str(row.get("焊点代号", "")).strip() in ("", NULL):
             continue
-        # 压接点端不应有端子（孔位 R/L），有则提示
+        # 压接点端不应有端子（孔位 R/L），有则提示；EBOM 补入的压接端子除外
         for side, cav, term in (("1", "孔位1", "端子1"), ("2", "孔位2", "端子2")):
+            if row.get("_ebom_terminal" + side):
+                continue
             if is_rl(row.get(cav), rules) and str(row.get(term, "")).strip() not in ("", NULL):
                 issues.append(_issue("warn", "OUT_焊点端子",
                                      "压接点端（孔位 R/L）填了端子型号，请确认是否中压端子",
