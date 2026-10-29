@@ -405,6 +405,12 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
         if r.get("_shield_mc") or cat0 == "屏蔽层引线":
             g = group_key(r, rules)
             return (order.get("屏蔽层引线", 99), 0, g, str(r.get("_src", "")))
+        # 双绞线（没有焊点、两端连接器）：按绞合线名称自然排序，同 TW 连续
+        if cat0 == "双绞线":
+            tw = str(r.get("_tw") or r.get("备注") or "")
+            cfg = cfg_text(r)
+            return (order.get(cat0, 99), 0, _tw_sort_key(tw),
+                    (cfg_weight(cfg), cfg), r["_src"])
         w = str(r.get("焊点代号", "") or "")
         if cat0 in weld_cats and w not in ("", NULL):
             gp = str(r.get("_grp_pat") or r["_pat"])

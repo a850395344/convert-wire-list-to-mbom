@@ -422,3 +422,13 @@ def test_ebom_enrich_press_ground():
     assert ground["绝缘方式"] == "SHINK-SPN"
     assert stats["处理方式已填"] == 1
 
+def test_twin_rows_sorted_by_tw_natural():
+    """双绞线按 TW 名称自然排序，同 TW 连续。"""
+    from wire2mbom.core.transform import sort_rows
+
+    vals = ["TW214", "TW085", "TW128", "TW214", "TW207", "TW128"]
+    rows = [{"_src": i, "_tw": tw, "_cfg": "", "_pat": "", "材料名称": "双绞线" + tw}
+            for i, tw in enumerate(vals, start=1)]
+    out = sort_rows(rows, loader.load_rules())
+    assert [r["_tw"] for r in out] == ["TW085", "TW128", "TW128", "TW207", "TW214", "TW214"]
+
