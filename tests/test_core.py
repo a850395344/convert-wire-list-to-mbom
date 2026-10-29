@@ -434,3 +434,25 @@ def test_twin_rows_sorted_by_tw_natural():
     out = sort_rows(rows, loader.load_rules())
     assert [r["_tw"] for r in out] == ["TW085", "TW128", "TW128", "TW207", "TW214", "TW214"]
 
+COMPLEX_SRC = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_回路表.xls")
+
+
+@pytest.mark.skipif(not COMPLEX_SRC.exists(), reason="缺少复杂压接样例线表")
+def test_complex_press_bridge_merges_ground_side():
+    """桥线 BDS228&BDS202 应把 BDS228 一侧继续带进同一个搭铁组。"""
+    from wire2mbom.core.points import PointsTable
+    rules_ = loader.load_rules()
+    template_ = loader.load_template()
+    meta, variants, records = WireListReader(template_, rules_).read(COMPLEX_SRC)
+    ground = ["GB01-1", "GB01-2", "GB03", "GB04", "GB05", "GB061", "GB062",
+              "GB07", "GB08", "GB08-A", "GB09", "GB10", "GB11_A", "GB11_B",
+              "GB12", "GB131", "GB132", "GB14"]
+    rows, stats = build_rows(meta, variants, records, rules_,
+                             PointsTable(ground={x: {} for x in ground}))
+    by_src = {r.get("_src"): r for r in rows if r.get("_ground_group")}
+    assert 301 in by_src and 302 in by_src
+    assert by_src[301]["_ground_group"] == by_src[304]["_ground_group"] == "G03"
+    assert by_src[302]["_ground_group"] == "G03"
+    assert len(rows) == 1034
+    assert stats["总组数"] == 124
+

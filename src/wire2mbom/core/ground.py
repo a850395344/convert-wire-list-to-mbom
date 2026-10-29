@@ -87,7 +87,7 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
                               "nodes": nodes}
         for n in nodes:
             by_node[n].add(rec.src_row)
-        # 搭铁—压接、搭铁—搭铁连通；压接—压接不在这里扩张
+        # 搭铁—压接、搭铁—搭铁连通
         for g in node_grounds:
             for p in presses:
                 edges[("G", g)].add(("P", p))
@@ -95,6 +95,12 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
         for i in range(1, len(node_grounds)):
             edges[("G", node_grounds[0])].add(("G", node_grounds[i]))
             edges[("G", node_grounds[i])].add(("G", node_grounds[0]))
+        # 同一根线两端都是压接点时，压接点之间也要连通。
+        # 例：GB03AB 同时压 BDS228 / BDS202；桥线另一端 BDS228 上的线
+        # 必须继续并进同一个搭铁组，否则复杂压接会漏合并。
+        for i in range(1, len(presses)):
+            edges[("P", presses[0])].add(("P", presses[i]))
+            edges[("P", presses[i])].add(("P", presses[0]))
 
     seen: set[tuple] = set()
     components: list[dict] = []
