@@ -36,3 +36,12 @@ wire2mbom_nosplash.spec
 # Office 临时锁文件
 ~\$*
 
+# ---- EBOM demo 中间文件（只保留 _交付版）
+docs/demo/8320231FJ1_EBOM填充_MBOM模板.xlsx
+docs/demo/8320231FJ1_EBOM填充_MBOM模板_1.xlsx
+docs/demo/8320231FJ1_EBOM填充_MBOM模板_最终*.xlsx
+docs/demo/8320231FJ1_EBOM填充_MBOM模板_核对版*.xlsx
+docs/demo/8320231FJ1_EBOM匹配报告.xlsx
+docs/demo/8320231FJ1_EBOM匹配报告_最终*.xlsx
+docs/demo/8320231FJ1_EBOM匹配报告_核对版*.xlsx
+docs/demo/8320231FJ1_EBOM填充_MBOM模板_交付版_1.xlsx
