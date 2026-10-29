@@ -208,6 +208,10 @@ QWidget#PointsRow {{
     background: {t.surface_alt};
     border-top: 1px solid {t.border};
 }}
+QFrame#DataDivider {{
+    background: {t.border};
+    border: none;
+}}
 QFrame#StatTile {{ background: transparent; border: none; }}
 QLabel#StatName {{ color: {t.text_tertiary}; font-size: {t.fs_micro}px; }}
 QLabel#StatValue {{ color: {t.text}; font-size: {t.fs_num}px; font-weight: 600; }}

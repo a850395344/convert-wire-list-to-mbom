@@ -21,7 +21,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QTimer, Qt, QThread, Signal
+from PySide6.QtCore import (QEasingCurve, QObject, QPropertyAnimation, QTimer, Qt,
+                            QThread, QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -396,91 +397,65 @@ class MainWindow(QMainWindow):
         fw.addWidget(self.btn_clear)
         self.import_stack.addWidget(file_wrap)
         self.import_stack.setFixedHeight(196)
+        self._import_height_anim = None
 
-        bento_row = QWidget(self.import_card)
-        bento_row.setObjectName("BentoRow")
-        br = QHBoxLayout(bento_row)
-        br.setContentsMargins(0, 0, 0, 0)
-        br.setSpacing(0)
-        br.addWidget(self.import_stack, 1)
-        aside = QFrame(bento_row)
-        aside.setObjectName("BentoAside")
-        aside.setFixedWidth(224)
-        al = QVBoxLayout(aside)
-        al.setContentsMargins(18, 18, 18, 14)
-        al.setSpacing(6)
-        al.addWidget(section_label("当前模板", aside))
-        self.lbl_bento_template = QLabel("捷翼回路表", aside)
-        self.lbl_bento_template.setStyleSheet("font-size:13px;font-weight:600;")
-        self.lbl_bento_template.setWordWrap(False)
-        al.addWidget(self.lbl_bento_template)
-        al.addSpacing(8)
-        al.addWidget(section_label("输出", aside))
-        out = QLabel("43 列 · 7 页签 · 12 配置", aside)
-        out.setStyleSheet("font-size:12px;color:%s;" % TOKENS.text_secondary)
-        al.addWidget(out)
-        al.addSpacing(6)
-        self.lbl_bento_tag = QLabel("等待导入", aside)
-        self.lbl_bento_tag.setObjectName("Badge")
-        self.lbl_bento_tag.setMaximumWidth(150)
-        al.addWidget(self.lbl_bento_tag, 0, Qt.AlignmentFlag.AlignLeft)
-        al.addStretch(1)
-        br.addWidget(aside)
-        card_lay.addWidget(bento_row)
+        card_lay.addWidget(self.import_stack)
 
-        # 点位表（可选）：压接线点位 / 搭铁线点位
-        points_row = QWidget(self.import_card)
-        points_row.setObjectName("PointsRow")
-        points_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        pr = QHBoxLayout(points_row)
-        pr.setContentsMargins(22, 12, 22, 14)
-        pr.setSpacing(8)
-        pr.addWidget(icon_label("pin", TOKENS.primary, 17, points_row))
-        pl = QLabel("点位表（搭铁分组需要）", points_row)
+        # 数据源：点位表 / EBOM 合并成一条紧凑行
+        source_row = QWidget(self.import_card)
+        source_row.setObjectName("PointsRow")
+        source_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        sr = QHBoxLayout(source_row)
+        sr.setContentsMargins(22, 8, 22, 8)
+        sr.setSpacing(10)
+
+        # 点位表段
+        sr.addWidget(icon_label("pin", TOKENS.primary, 16, source_row))
+        pl = QLabel("点位表", source_row)
         pl.setStyleSheet("font-size:%dpx;font-weight:600;" % TOKENS.fs_small)
-        pr.addWidget(pl)
-        self.lbl_points = ElidedLabel("未上传 · 上传后才能识别搭铁并参与分组", points_row)
+        sr.addWidget(pl)
+        self.lbl_points = ElidedLabel("未上传 · 搭铁分组需要", source_row)
         self.lbl_points.setObjectName("CardHint")
-        pr.addWidget(self.lbl_points, 1)
-        self.btn_points_tpl = QPushButton("下载模板", points_row)
+        sr.addWidget(self.lbl_points, 1)
+        self.btn_points_tpl = QPushButton("模板", source_row)
         self.btn_points_tpl.setObjectName("Ghost")
+        self.btn_points_tpl.setToolTip("下载点位表模板")
         self.btn_points_tpl.clicked.connect(self.download_points_template)
-        pr.addWidget(self.btn_points_tpl)
-        self.btn_points_up = QPushButton("上传点位表", points_row)
+        sr.addWidget(self.btn_points_tpl)
+        self.btn_points_up = QPushButton("上传", source_row)
         self.btn_points_up.setObjectName("Secondary")
         self.btn_points_up.clicked.connect(self.upload_points)
-        pr.addWidget(self.btn_points_up)
-        self.btn_points_clear = QPushButton("清除", points_row)
+        sr.addWidget(self.btn_points_up)
+        self.btn_points_clear = QPushButton("清除", source_row)
         self.btn_points_clear.setObjectName("Ghost")
         self.btn_points_clear.clicked.connect(self.clear_points)
         self.btn_points_clear.hide()
-        pr.addWidget(self.btn_points_clear)
-        card_lay.addWidget(points_row)
+        sr.addWidget(self.btn_points_clear)
 
-        # EBOM（可选）：补压接端子 / 雨塞 / 焊点工艺
-        ebom_row = QWidget(self.import_card)
-        ebom_row.setObjectName("PointsRow")
-        ebom_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        er = QHBoxLayout(ebom_row)
-        er.setContentsMargins(22, 12, 22, 14)
-        er.setSpacing(8)
-        er.addWidget(icon_label("pin", TOKENS.success, 17, ebom_row))
-        el = QLabel("EBOM（可选 · 补端子/工艺）", ebom_row)
+        divider = QFrame(source_row)
+        divider.setObjectName("DataDivider")
+        divider.setFixedWidth(1)
+        divider.setFixedHeight(22)
+        sr.addWidget(divider)
+
+        # EBOM 段
+        sr.addWidget(icon_label("pin", TOKENS.success, 16, source_row))
+        el = QLabel("EBOM", source_row)
         el.setStyleSheet("font-size:%dpx;font-weight:600;" % TOKENS.fs_small)
-        er.addWidget(el)
-        self.lbl_ebom = ElidedLabel("未上传 · 上传后自动补端子和焊点工艺", ebom_row)
+        sr.addWidget(el)
+        self.lbl_ebom = ElidedLabel("未上传 · 补端子/工艺", source_row)
         self.lbl_ebom.setObjectName("CardHint")
-        er.addWidget(self.lbl_ebom, 1)
-        self.btn_ebom_up = QPushButton("上传 EBOM", ebom_row)
+        sr.addWidget(self.lbl_ebom, 1)
+        self.btn_ebom_up = QPushButton("上传", source_row)
         self.btn_ebom_up.setObjectName("Secondary")
         self.btn_ebom_up.clicked.connect(self.upload_ebom)
-        er.addWidget(self.btn_ebom_up)
-        self.btn_ebom_clear = QPushButton("清除", ebom_row)
+        sr.addWidget(self.btn_ebom_up)
+        self.btn_ebom_clear = QPushButton("清除", source_row)
         self.btn_ebom_clear.setObjectName("Ghost")
         self.btn_ebom_clear.clicked.connect(self.clear_ebom)
         self.btn_ebom_clear.hide()
-        er.addWidget(self.btn_ebom_clear)
-        card_lay.addWidget(ebom_row)
+        sr.addWidget(self.btn_ebom_clear)
+        card_lay.addWidget(source_row)
 
         foot = QHBoxLayout()
         foot.setSpacing(12)
@@ -861,6 +836,31 @@ class MainWindow(QMainWindow):
     def _on_tab_changed(self, index: int) -> None:
         return
 
+    def _set_import_height(self, target: int) -> None:
+        """文件态收窄导入区；空态保留拖拽区，用高度过渡代替突然跳变。"""
+        target = int(target)
+        current = self.import_stack.height() or 196
+        if current == target:
+            self.import_stack.setFixedHeight(target)
+            return
+        if not animations.animations_enabled():
+            self.import_stack.setFixedHeight(target)
+            return
+        if self._import_height_anim is not None:
+            try:
+                self._import_height_anim.stop()
+            except Exception:
+                pass
+        anim = QVariantAnimation(self)
+        anim.setDuration(TOKENS.t_normal + 20)
+        anim.setStartValue(current)
+        anim.setEndValue(target)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.valueChanged.connect(lambda v: self.import_stack.setFixedHeight(int(v)))
+        anim.finished.connect(lambda: self.import_stack.setFixedHeight(target))
+        self._import_height_anim = anim
+        anim.start()
+
     # ============================================================ 打开 / 转换 / 导出
     def _handle_dropped_file(self, path: str) -> None:
         """拖入文件：文件名含“点位”当点位表，否则当线表。"""
@@ -906,6 +906,7 @@ class MainWindow(QMainWindow):
             self.cmb_template.currentText()
         self.lbl_import_meta.setText("模板：%s" % tname)
         self.import_stack.setCurrentIndex(1)
+        self._set_import_height(96)
         self.drop_zone.set_drag(False)
         self.steps.set_current(1)
         self._set_busy(False)      # 兜底：清掉可能残留的 busy 状态
@@ -1068,6 +1069,7 @@ class MainWindow(QMainWindow):
             self.lbl_bento_tag.style().unpolish(self.lbl_bento_tag)
             self.lbl_bento_tag.style().polish(self.lbl_bento_tag)
         self.import_stack.setCurrentIndex(0)
+        self._set_import_height(196)
         self._reset_result()
         self._update_actions()
         self._set_pill("", "就绪")
