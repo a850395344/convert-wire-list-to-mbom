@@ -41,8 +41,8 @@ from wire2mbom.core.rules import is_rl  # noqa: E402
 
 DEFAULT_EBOM = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_EBOM-汇总.xlsx")
 DEFAULT_SRC = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_回路表.xls")
-DEFAULT_OUT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM填充_MBOM模板_核对版.xlsx"
-DEFAULT_REPORT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM匹配报告_核对版.xlsx"
+DEFAULT_OUT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM填充_MBOM模板_交付版.xlsx"
+DEFAULT_REPORT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM匹配报告_交付版.xlsx"
 
 
 def _text(value) -> str:
@@ -125,8 +125,8 @@ def enrich(result, maps: dict) -> dict:
         "连接器端子Jetty缺失": 0,
         "雨塞Jetty已填": 0,
         "雨塞Jetty缺失": 0,
-        "处理方式已填": 0,
-        "处理方式缺失": 0,
+        "处理方式(压接端子)已填": 0,
+        "处理方式(压接端子)缺失": 0,
         "绝缘方式已填": 0,
         "绝缘方式缺失": 0,
         "工艺冲突": [],
@@ -142,6 +142,11 @@ def enrich(result, maps: dict) -> dict:
             return True
         point = _norm(row.get("护套" + side))
         return bool(point) and point.startswith(("GB", "BDS"))
+
+    def is_press_point(row, side):
+        """压接钉端：BDS 压接点；GB 搭铁端不写处理方式。"""
+        point = _norm(row.get("护套" + side))
+        return point.startswith("BDS")
 
     for row in result.rows:
         # 1) 端子：压接/搭铁端从 EBOM 点行补；连接器端只补 Jetty
@@ -200,20 +205,21 @@ def enrich(result, maps: dict) -> dict:
             if p:
                 point_procs.append((side, point, p))
 
-        if point_terms:
-            _side, _point, t = point_terms[0]
+        # 处理方式只给压接钉（BDS）端子，搭铁端不填
+        press_terms = [x for x in point_terms if is_press_point(row, x[0])]
+        if press_terms:
+            _side, _point, t = press_terms[0]
             row["处理方式"] = t["spn"] or "-"
             row["处理方式Jetty码"] = t["jetty"] or "-"
-            stats["处理方式已填"] += 1
-        else:
-            if any(is_point_end(row, s) for s in ("1", "2")):
-                stats["处理方式缺失"] += 1
+            stats["处理方式(压接端子)已填"] += 1
+        elif any(is_press_point(row, s) for s in ("1", "2")):
+            stats["处理方式(压接端子)缺失"] += 1
 
+        # 绝缘方式：胶带/收缩管行的 SPN(生产) 和 Jetty No.(生产)
         if point_procs:
             shrink = [p for p in point_procs if p[2]["kind"] == "shrink"]
             _side, _point, p = shrink[0] if shrink else point_procs[0]
-            # 绝缘方式只写类别：胶带 / 收缩管 / 空，不写端子或材料 SPN
-            row["绝缘方式"] = p.get("part") or "-"
+            row["绝缘方式"] = p["spn"] or "-"
             row["绝缘方式Jetty码"] = p["jetty"] or "-"
             stats["绝缘方式已填"] += 1
             kinds = sorted({x[2]["kind"] for x in point_procs})
@@ -249,10 +255,10 @@ def write_report(path: Path, result, stats: dict, maps: dict):
         ("连接器端子Jetty缺失", stats["连接器端子Jetty缺失"]),
         ("雨塞Jetty已填", stats["雨塞Jetty已填"]),
         ("雨塞Jetty缺失", stats["雨塞Jetty缺失"]),
-        ("处理方式(压接点端子)已填", stats["处理方式已填"]),
-        ("处理方式(压接点端子)缺失", stats["处理方式缺失"]),
-        ("绝缘方式(胶带/收缩管)已填", stats["绝缘方式已填"]),
-        ("绝缘方式(胶带/收缩管)缺失", stats["绝缘方式缺失"]),
+        ("处理方式(压接钉端子)已填", stats["处理方式(压接端子)已填"]),
+        ("处理方式(压接钉端子)缺失", stats["处理方式(压接端子)缺失"]),
+        ("绝缘方式(胶带/收缩管 SPN)已填", stats["绝缘方式已填"]),
+        ("绝缘方式(胶带/收缩管 SPN)缺失", stats["绝缘方式缺失"]),
         ("工艺冲突行", len(stats["工艺冲突"])),
     ]
     for row in rows:
@@ -298,10 +304,10 @@ def write_report(path: Path, result, stats: dict, maps: dict):
         ("压接/搭铁端子", "护套1/2 → EBOM 图纸号，取「端子」行；端子=SPN，Jetty码=Jetty No."),
         ("连接器端子", "已有端子型号 → (护套, 端子) 匹配 EBOM「端子」行，只补 Jetty"),
         ("雨塞", "已有雨塞型号 → (护套, 雨塞) 匹配 EBOM「防水塞」行，补 Jetty"),
-        ("处理方式", "压接点 → EBOM「端子」行：SPN(生产)"),
-        ("处理方式Jetty码", "压接点 → EBOM「端子」行：Jetty No.(生产)"),
-        ("绝缘方式", "只写胶带/收缩管/空：孔位=R/L 或搭铁端 → 护套 → EBOM Part Name"),
-        ("绝缘方式Jetty码", "EBOM「收缩管」/「胶带」行的 Jetty No.(生产)"),
+        ("处理方式", "仅压接钉 BDS 端 → EBOM「端子」行：SPN(生产)；搭铁不填"),
+        ("处理方式Jetty码", "仅压接钉 BDS 端 → EBOM「端子」行：Jetty No.(生产)"),
+        ("绝缘方式", "孔位=R/L 或搭铁端 → 护套 → EBOM「收缩管」/「胶带」：SPN(生产)"),
+        ("绝缘方式Jetty码", "同上行 Jetty No.(生产)"),
         ("冲突", "同一行两个压接点工艺不同，优先收缩管；详见「工艺冲突」"),
     ]
     ws4.append(["项目", "口径"])

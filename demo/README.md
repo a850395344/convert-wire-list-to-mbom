@@ -45,8 +45,8 @@ python demo/ebom_fill_demo.py
 
 输出：
 
-- `docs/demo/8320231FJ1_EBOM填充_MBOM模板_核对版.xlsx`
-- `docs/demo/8320231FJ1_EBOM匹配报告_核对版.xlsx`
+- `docs/demo/8320231FJ1_EBOM填充_MBOM模板_交付版.xlsx`
+- `docs/demo/8320231FJ1_EBOM匹配报告_交付版.xlsx`
 
 查找口径：
 
