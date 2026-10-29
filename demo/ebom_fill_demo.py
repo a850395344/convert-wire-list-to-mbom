@@ -41,8 +41,8 @@ from wire2mbom.core.rules import is_rl  # noqa: E402
 
 DEFAULT_EBOM = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_EBOM-汇总.xlsx")
 DEFAULT_SRC = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_回路表.xls")
-DEFAULT_OUT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM填充_MBOM模板_最终.xlsx"
-DEFAULT_REPORT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM匹配报告_最终.xlsx"
+DEFAULT_OUT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM填充_MBOM模板_核对版.xlsx"
+DEFAULT_REPORT = ROOT / "docs" / "demo" / "8320231FJ1_EBOM匹配报告_核对版.xlsx"
 
 
 def _text(value) -> str:
@@ -101,7 +101,7 @@ def load_ebom(path: Path) -> dict:
         elif part in ("收缩管", "胶带"):
             maps["process_by_point"].setdefault(
                 draw, {"kind": "shrink" if part == "收缩管" else "tape",
-                       "spn": rec["spn"], "jetty": rec["jetty"]})
+                       "part": part, "spn": rec["spn"], "jetty": rec["jetty"]})
     wb.close()
     maps["_ebom_rows"] = rows
     return maps
@@ -212,7 +212,8 @@ def enrich(result, maps: dict) -> dict:
         if point_procs:
             shrink = [p for p in point_procs if p[2]["kind"] == "shrink"]
             _side, _point, p = shrink[0] if shrink else point_procs[0]
-            row["绝缘方式"] = p["spn"] or "-"
+            # 绝缘方式只写类别：胶带 / 收缩管 / 空，不写端子或材料 SPN
+            row["绝缘方式"] = p.get("part") or "-"
             row["绝缘方式Jetty码"] = p["jetty"] or "-"
             stats["绝缘方式已填"] += 1
             kinds = sorted({x[2]["kind"] for x in point_procs})
@@ -250,8 +251,8 @@ def write_report(path: Path, result, stats: dict, maps: dict):
         ("雨塞Jetty缺失", stats["雨塞Jetty缺失"]),
         ("处理方式(压接点端子)已填", stats["处理方式已填"]),
         ("处理方式(压接点端子)缺失", stats["处理方式缺失"]),
-        ("绝缘方式(收缩管/胶带)已填", stats["绝缘方式已填"]),
-        ("绝缘方式(收缩管/胶带)缺失", stats["绝缘方式缺失"]),
+        ("绝缘方式(胶带/收缩管)已填", stats["绝缘方式已填"]),
+        ("绝缘方式(胶带/收缩管)缺失", stats["绝缘方式缺失"]),
         ("工艺冲突行", len(stats["工艺冲突"])),
     ]
     for row in rows:
@@ -299,8 +300,8 @@ def write_report(path: Path, result, stats: dict, maps: dict):
         ("雨塞", "已有雨塞型号 → (护套, 雨塞) 匹配 EBOM「防水塞」行，补 Jetty"),
         ("处理方式", "压接点 → EBOM「端子」行：SPN(生产)"),
         ("处理方式Jetty码", "压接点 → EBOM「端子」行：Jetty No.(生产)"),
-        ("绝缘方式", "孔位=R/L 或搭铁端 → 护套 → EBOM「收缩管」/「胶带」：SPN(生产)"),
-        ("绝缘方式Jetty码", "同上行 Jetty No.(生产)"),
+        ("绝缘方式", "只写胶带/收缩管/空：孔位=R/L 或搭铁端 → 护套 → EBOM Part Name"),
+        ("绝缘方式Jetty码", "EBOM「收缩管」/「胶带」行的 Jetty No.(生产)"),
         ("冲突", "同一行两个压接点工艺不同，优先收缩管；详见「工艺冲突」"),
     ]
     ws4.append(["项目", "口径"])

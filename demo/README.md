@@ -45,8 +45,8 @@ python demo/ebom_fill_demo.py
 
 输出：
 
-- `docs/demo/8320231FJ1_EBOM填充_MBOM模板_最终.xlsx`
-- `docs/demo/8320231FJ1_EBOM匹配报告_最终.xlsx`
+- `docs/demo/8320231FJ1_EBOM填充_MBOM模板_核对版.xlsx`
+- `docs/demo/8320231FJ1_EBOM匹配报告_核对版.xlsx`
 
 查找口径：
 
@@ -56,5 +56,5 @@ python demo/ebom_fill_demo.py
 - 雨塞：`(护套, 雨塞型号)` 匹配 EBOM `防水塞` 行，补 Jetty；
 - 焊点工艺：`孔位=R/L`（或 GB 搭铁端）→ `护套` → EBOM `收缩管`/`胶带` 行；
   `处理方式 = 压接点端子 SPN(生产)`，`处理方式Jetty码 = 压接点端子 Jetty No.(生产)`；
-  `绝缘方式 = 收缩管/胶带 SPN(生产)`，`绝缘方式Jetty码 = 收缩管/胶带 Jetty No.(生产)`；
+  `绝缘方式 = 胶带/收缩管/空（不写端子或 SPN）`，`绝缘方式Jetty码 = 胶带/收缩管 Jetty No.(生产)`；
 - 找不到不猜，写进匹配报告。
