@@ -34,3 +34,27 @@ python demo/ground_closure_mbom_demo.py --points docs/demo/搭铁Demo_点位表.
 - 未上传点位表：862 行 / 101 组 / 102 分隔；
 - 上传样例点位表：863 行 / 107 组，0 错误 / 1 警告；
 - `pytest 18 passed`，`run_tests 23/23`。
+
+## EBOM 补全 Demo
+
+当线表只有压接点、没有压接端端子/雨塞/焊点工艺时，用 EBOM 生产列补齐：
+
+```powershell
+python demo/ebom_fill_demo.py
+```
+
+输出：
+
+- `docs/demo/8320231FJ1_EBOM填充_MBOM模板.xlsx`
+- `docs/demo/8320231FJ1_EBOM匹配报告.xlsx`
+
+查找口径：
+
+- 压接/搭铁端：`护套1/2` → EBOM `图纸号/Drawing ID`，找 `材料名称/Part Name = 端子` 行；
+  `端子1/2 = SPN(生产)`，`端子1/2Jetty码 = Jetty No.(生产)`；
+- 连接器端已有端子：`(护套, 端子型号)` 匹配 EBOM `端子` 行，只补 Jetty；
+- 雨塞：`(护套, 雨塞型号)` 匹配 EBOM `防水塞` 行，补 Jetty；
+- 焊点工艺：`孔位=R/L`（或 GB 搭铁端）→ `护套` → EBOM `收缩管`/`胶带` 行；
+  `处理方式 = 收缩管（防水）/胶带（防尘）`，`处理方式Jetty码 = Jetty No.(生产)`；
+  `绝缘方式 = SPN(生产)`，`绝缘方式Jetty码 = Jetty No.(生产)`；
+- 找不到不猜，写进匹配报告。
