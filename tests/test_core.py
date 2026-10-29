@@ -257,24 +257,26 @@ def test_ground_grouping_with_points():
     assert stats["总组数"] == 107
     ground_rows = [r for r in rows if r.get("_ground_group")]
     assert ground_rows
-    # GB01-1 与 GB01-2 精确分开
-    labels = {r["焊点代号"] for r in ground_rows}
-    assert "GB01-1" in labels and "GB01-2" in labels
+    # 焊点代号只写本行自己的压接点，不能把搭铁编号写进去
+    assert all(not str(r["焊点代号"]).startswith("GB") for r in ground_rows)
+    assert any(str(r["焊点代号"]).startswith("BDS") for r in ground_rows)
+    assert any(r["焊点代号"] == "-" for r in ground_rows)
+
+    # GB01-1 与 GB01-2 精确分开：搭铁点保留在备注里
+    notes = " ".join(str(r.get("备注") or "") for r in ground_rows)
+    assert "GB01-1" in notes and "GB01-2" in notes
     # GB08 / GB08-A 通过共同压接点进入同一大组
-    g08 = [r for r in ground_rows if "GB08" in str(r["焊点代号"]) and "GB08-A" in str(r["焊点代号"])]
+    g08 = [r for r in ground_rows if "GB08" in str(r.get("备注") or "")
+           and "GB08-A" in str(r.get("备注") or "")]
     assert g08 and {r["_ground_group"] for r in g08}
     # GB10 大组补进了 BDS240 名下的线
-    g10 = [r for r in ground_rows if r["焊点代号"] == "GB10"]
+    g10 = [r for r in ground_rows if "GB10" in str(r.get("备注") or "")]
     assert len(g10) >= 6
-    assert any("BDS240" in str(r.get("备注") or "") for r in g10)
+    assert any("BDS240" in str(r.get("焊点代号") or "") for r in g10)
     # 不同编号不按字母后缀归并：GB11_A / GB11_B 分开
-    labels11 = {r["焊点代号"] for r in ground_rows
-                if str(r["焊点代号"]).startswith("GB11_")}
-    assert labels11 == {"GB11_A", "GB11_B"}
+    assert "GB11_A" in notes and "GB11_B" in notes
     # 数字后缀也不能合并
-    labels01 = {r["焊点代号"] for r in ground_rows
-                if str(r["焊点代号"]).startswith("GB01-")}
-    assert len(labels01) == 2
+    assert "GB01-1" in notes and "GB01-2" in notes
     # 全 0 配置行不参与
     assert 287 not in {r.get("_src") for r in rows}
 

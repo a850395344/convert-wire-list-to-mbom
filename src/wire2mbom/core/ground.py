@@ -199,15 +199,18 @@ def apply_ground_grouping(rows: list[dict], records, variants: list[str],
                 if not dup:
                     seen.add(code)
                 nr["材料名称"] = mat
-                # 43 列没有独立搭铁列：搭铁点写焊点代号，原压接点进备注
-                nr["焊点代号"] = ground_label
-                nr["焊点方向"] = NULL
-                presses = "、".join(w["presses"])
-                if presses:
+                # 43 列没有独立搭铁列：焊点代号只写本行自己的压接点；
+                # 搭铁点写备注，避免把整组搭铁编号复制到每根线上。
+                row_presses = list(w.get("presses") or [])
+                nr["焊点代号"] = "&".join(row_presses) if row_presses else NULL
+                nr["焊点方向"] = base[0].get("焊点方向", NULL) if row_presses else NULL
+                row_grounds = list(w.get("grounds") or comp.get("grounds") or [])
+                if row_grounds:
                     old = str(nr.get("备注") or "").strip()
                     if old in ("", NULL):
                         old = ""
-                    nr["备注"] = (old + "；压接点：" + presses) if old else ("压接点：" + presses)
+                    note = "搭铁点：" + "、".join(row_grounds)
+                    nr["备注"] = (old + "；" + note) if old else note
                 nr["_grp_key"] = ("搭铁", cid, idxs)
                 nr["_grp_pat"] = cfg_pat
                 nr["_configs"] = idxs
