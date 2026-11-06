@@ -44,7 +44,15 @@ def cmd_convert(args) -> int:
     setup_logging()
     db = Database()
     template = loader.load_template(args.template)
-    pipeline = Pipeline(template=template, kanban_lookup=db.kanban_lookup)
+    points = None
+    if getattr(args, "points", None):
+        from .core.points import PointsError, load_points
+        try:
+            points = load_points(args.points)
+        except PointsError as e:
+            print("点位表读取失败：%s" % e)
+            return 2
+    pipeline = Pipeline(template=template, kanban_lookup=db.kanban_lookup, points=points)
     result = pipeline.run(args.src, args.out if not args.no_export else None)
     db.save_run(result)
     _print_result(result)
