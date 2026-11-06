@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wire2mbom"
-version = "1.6.1"
+version = "1.6.2"
 description = "线束行业：线表（回路表）转 MBOM 的 Windows 单机工具"
 readme = "README.md"
 license = { text = "GPL-3.0-only" }
