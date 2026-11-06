@@ -3,6 +3,7 @@
 
 在没装 pytest 的机器上也能跑核心回归（读取/转换/分组/聚合/导出）。
 """
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -22,7 +23,26 @@ from wire2mbom.core.pipeline import Pipeline  # noqa: E402
 from wire2mbom.core.reader import WireListReader  # noqa: E402
 from wire2mbom.core.transform import build_rows, group_key  # noqa: E402
 
-SRC = Path(r"C:\Users\85039\Music\8320205FJ1_地板线束总成_回路表.xls")
+SAMPLE_NAME = "8320205FJ1_地板线束总成_回路表.xls"
+
+
+def _resolve_sample() -> Path:
+    """样例线表搜索顺序：环境变量 → 旧开发机路径 → 仓库旁的 MBOM生成器/示例 → 仓库 tests/。"""
+    env = os.environ.get("WIRE2MBOM_SAMPLE")
+    if env and Path(env).exists():
+        return Path(env)
+    candidates = [
+        Path(r"C:\Users\85039\Music") / SAMPLE_NAME,
+        ROOT.parent / "MBOM生成器" / "示例" / SAMPLE_NAME,
+        ROOT / "tests" / SAMPLE_NAME,
+    ]
+    for c in candidates:
+        if c.exists():
+            return c
+    return candidates[0]
+
+
+SRC = _resolve_sample()
 PASS = FAIL = 0
 
 

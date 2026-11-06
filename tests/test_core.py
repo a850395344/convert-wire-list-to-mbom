@@ -20,7 +20,30 @@ from wire2mbom.core.pipeline import Pipeline  # noqa: E402
 from wire2mbom.core.reader import WireListReader  # noqa: E402
 from wire2mbom.core.transform import build_rows, group_key  # noqa: E402
 
-SRC = Path(r"C:\Users\85039\Music\8320205FJ1_地板线束总成_回路表.xls")
+SAMPLE_NAME = "8320205FJ1_地板线束总成_回路表.xls"
+
+
+def _resolve_sample() -> Path:
+    """样例线表搜索顺序：环境变量 → 旧开发机路径 → 仓库旁的 MBOM生成器/示例 → 仓库 tests/。
+
+    旧文件把路径写死成某台开发机的用户目录，换机器后全部用例会被静默跳过；
+    这里保留原路径作为兼容，同时支持换机器与 CI。
+    """
+    env = os.environ.get("WIRE2MBOM_SAMPLE")
+    if env and Path(env).exists():
+        return Path(env)
+    candidates = [
+        Path(r"C:\Users\85039\Music") / SAMPLE_NAME,
+        ROOT.parent / "MBOM生成器" / "示例" / SAMPLE_NAME,
+        ROOT / "tests" / SAMPLE_NAME,
+    ]
+    for c in candidates:
+        if c.exists():
+            return c
+    return candidates[0]
+
+
+SRC = _resolve_sample()
 pytestmark = pytest.mark.skipif(not SRC.exists(), reason="缺少样例线表：%s" % SRC)
 
 
@@ -434,25 +457,64 @@ def test_twin_rows_sorted_by_tw_natural():
     out = sort_rows(rows, loader.load_rules())
     assert [r["_tw"] for r in out] == ["TW085", "TW128", "TW128", "TW207", "TW214", "TW214"]
 
-COMPLEX_SRC = Path(r"C:\Users\85039\Downloads\8320231FJ1_地板线束总成_回路表.xls")
+COMPLEX_NAME = "8320131FJ1_地板线束总成_回路表.xlsx"
 
 
-@pytest.mark.skipif(not COMPLEX_SRC.exists(), reason="缺少复杂压接样例线表")
+def _resolve_complex() -> Path:
+    """复杂压接样例：环境变量 → 工作区根目录 → 仓库 tests/。
+
+    样例含客户图纸号与物料编码，默认不入库，放在工作区根目录即可。
+    """
+    env = os.environ.get("WIRE2MBOM_COMPLEX_SAMPLE")
+    if env and Path(env).exists():
+        return Path(env)
+    for c in (ROOT.parent / COMPLEX_NAME, ROOT / "tests" / COMPLEX_NAME):
+        if c.exists():
+            return c
+    return ROOT.parent / COMPLEX_NAME
+
+
+COMPLEX_SRC = _resolve_complex()
+
+
+@pytest.mark.skipif(not COMPLEX_SRC.exists(), reason="缺少复杂压接样例线表：%s" % COMPLEX_SRC)
 def test_complex_press_bridge_merges_ground_side():
-    """桥线 BDS228&BDS202 应把 BDS228 一侧继续带进同一个搭铁组。"""
+    """桥线两端都是压接点时，两侧必须并进同一个搭铁组（v1.6.1 修复点）。
+
+    8320131FJ1 的真实场景：源行 277 `GB03AB` 左 BDS228 / 右 BDS202，
+    只连到 G03 一侧时会出现“另一侧掉队”，修复后两端都在 G03。
+    """
     from wire2mbom.core.points import PointsTable
     rules_ = loader.load_rules()
     template_ = loader.load_template()
     meta, variants, records = WireListReader(template_, rules_).read(COMPLEX_SRC)
-    ground = ["GB01-1", "GB01-2", "GB03", "GB04", "GB05", "GB061", "GB062",
-              "GB07", "GB08", "GB08-A", "GB09", "GB10", "GB11_A", "GB11_B",
+
+    # 该图纸实际存在的 18 个搭铁点（注意是 GB081-A / GB082，不是 GB08 / GB08-A）
+    ground = ["GB01-1", "GB01-2", "GB03", "GB04", "GB05", "GB061", "GB062", "GB07",
+              "GB081-A", "GB082", "GB09", "GB10", "GB11_A", "GB11_B",
               "GB12", "GB131", "GB132", "GB14"]
     rows, stats = build_rows(meta, variants, records, rules_,
                              PointsTable(ground={x: {} for x in ground}))
-    by_src = {r.get("_src"): r for r in rows if r.get("_ground_group")}
-    assert 301 in by_src and 302 in by_src
-    assert by_src[301]["_ground_group"] == by_src[304]["_ground_group"] == "G03"
-    assert by_src[302]["_ground_group"] == "G03"
-    assert len(rows) == 1034
-    assert stats["总组数"] == 124
+
+    # 桥线自身所在行必须进 G03
+    bridge = [r for r in rows
+              if "BDS228" in str(r.get("焊点代号") or "")
+              and "BDS202" in str(r.get("焊点代号") or "")]
+    assert bridge, "没找到 BDS228/BDS202 桥线行"
+    assert bridge[0]["_ground_group"] == "G03"
+
+    # 桥线另一端（BDS228 侧）挂着的搭铁线不能掉队——这正是 v1.6.1 漏合并的地方。
+    # 注意不要加 `if r.get("_ground_group")` 之类的过滤，否则掉队的行会被跳过，
+    # 断言会自证成立（已用变异测试确认过）。
+    bds228_rows = [r for r in rows if "BDS228" in str(r.get("焊点代号") or "")]
+    assert bds228_rows, "没找到 BDS228 相关行"
+    dropouts = [(r.get("_src"), r.get("_ground_group")) for r in bds228_rows
+                if r.get("_ground_group") != "G03"]
+    assert not dropouts, "BDS228 侧有行没并进 G03：%s" % dropouts
+    assert {"GB03AC", "GB03AD"} <= {str(r.get("图纸号")) for r in bds228_rows}
+
+    # 基线：改动分组逻辑时此四处需一并复核并有意更新
+    assert len(records) == 854
+    assert len(rows) == 986
+    assert stats["总组数"] == 129
 
