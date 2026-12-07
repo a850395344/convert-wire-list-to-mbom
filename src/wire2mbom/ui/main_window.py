@@ -34,12 +34,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
 
 from ..config import loader
 from ..core.pipeline import Pipeline
+from ..core.reader import list_sheet_names
 from ..core.ebom import EbomError, load_ebom
 from ..core.points import PointsError, load_points, write_template
 from ..storage.db import Database
 from ..version import APP_TITLE, __version__
 from . import animations
 from .changelog_dialog import show_changelog
+from .column_mapper import ColumnMapperDialog
 from .models import DictTableModel
 from .settings_dialog import SettingsDialog
 from .theme import TOKENS, make_font
@@ -253,6 +255,15 @@ class MainWindow(QMainWindow):
         lay.addWidget(section_label("模板", side))
         self.cmb_template = TemplatePicker(side)
         lay.addWidget(self.cmb_template)
+
+        lay.addSpacing(4)
+        lay.addWidget(section_label("工作表（Sheet）", side))
+        self.cmb_sheet = QComboBox(side)
+        self.cmb_sheet.addItem("自动识别最佳 Sheet", None)
+        self.cmb_sheet.setToolTip("默认自动识别最佳 Sheet，也可手动挑选工作簿里的任意工作表")
+        self.cmb_sheet.currentIndexChanged.connect(self._on_sheet_changed)
+        lay.addWidget(self.cmb_sheet)
+        self._manual_overrides: dict | None = None
 
         lay.addSpacing(6)
         lay.addWidget(section_label("最近转换", side))
@@ -920,6 +931,21 @@ class MainWindow(QMainWindow):
     def _on_template_changed(self, _text: str) -> None:
         self._sync_bento_template()
 
+    def _on_sheet_changed(self, _idx: int) -> None:
+        self._manual_overrides = None
+
+    def _populate_sheets(self, path: str | None) -> None:
+        self.cmb_sheet.blockSignals(True)
+        self.cmb_sheet.clear()
+        self.cmb_sheet.addItem("自动识别最佳 Sheet", None)
+        if path:
+            try:
+                for i, sname in enumerate(list_sheet_names(path)):
+                    self.cmb_sheet.addItem("%d. %s" % (i + 1, sname), i)
+            except Exception as e:
+                log.warning("读取 Sheet 列表失败：%s", e)
+        self.cmb_sheet.blockSignals(False)
+
     def _install_log_handler(self) -> None:
         self._log_handler = QtLogHandler()
         self._log_handler.sig.connect(self._append_log)
@@ -973,7 +999,7 @@ class MainWindow(QMainWindow):
         self.pill.style().polish(self.pill)
 
     def _set_busy(self, busy: bool) -> None:
-        for w in (self.btn_convert, self.btn_export, self.cmb_template,
+        for w in (self.btn_convert, self.btn_export, self.cmb_template, self.cmb_sheet,
                   self.btn_export_big, self.btn_change, self.btn_clear):
             w.setEnabled(not busy)
         if not busy:
@@ -1060,6 +1086,8 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self.src_path = path
+        self._manual_overrides = None
+        self._populate_sheets(path)
         name = Path(path).name
         short = _short_name(path)
         self.file_row.lbl_title.setText(short)
@@ -1233,6 +1261,8 @@ class MainWindow(QMainWindow):
         self.src_path = ""
         self.file_row.lbl_title.setText("尚未选择线表")
         self.lbl_file_meta.setText("支持 .xls / .xlsx / .xlsm")
+        self._manual_overrides = None
+        self._populate_sheets(None)
         self.lbl_import_name.set_full_text("尚未选择线表文件")
         self.lbl_import_meta.setText("支持 .xls / .xlsx / .xlsm")
         if hasattr(self, "lbl_file_format"):
@@ -1336,7 +1366,11 @@ class MainWindow(QMainWindow):
         self.loading.set_progress(0)
         self.lbl_elapsed.setText("")
         self.lbl_elapsed.hide()
-        self._worker = ConvertWorker(pipeline, self.src_path, None, self)
+        self._worker = ConvertWorker(
+            pipeline, self.src_path, None, self,
+            sheet=self.cmb_sheet.currentData(),
+            overrides=getattr(self, "_manual_overrides", None),
+        )
         self._worker.progress.connect(self._on_progress)
         self._worker.finished_ok.connect(self._on_convert_done)
         self._worker.failed.connect(self._on_convert_failed)
@@ -1374,10 +1408,30 @@ class MainWindow(QMainWindow):
             box.setText("这份线表没能解析出数据，请按提示处理：")
             box.setInformativeText(msg)
             box.setDetailedText("日志目录：%s" % (loader.data_dir() / "logs"))
+            btn_map = box.addButton("手动选 Sheet / 列映射…", QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Ok)
             box.exec()
             log.error("线表读取失败：%s", msg)
+            if box.clickedButton() == btn_map and self.src_path:
+                dlg = ColumnMapperDialog(
+                    self.src_path, self._current_template(), self.rules,
+                    current_sheet=self.cmb_sheet.currentData(), parent=self,
+                )
+                if dlg.exec() == QDialog.DialogCode.Accepted:
+                    ov = dlg.get_overrides()
+                    self._manual_overrides = ov
+                    if ov.get("sheet") is not None:
+                        idx = self.cmb_sheet.findData(ov["sheet"])
+                        if idx >= 0:
+                            self.cmb_sheet.setCurrentIndex(idx)
+                    self.do_convert()
             return
         self.result = result
+        sheet_used = (result.meta or {}).get("_sheet_name", "")
+        if sheet_used and self.cmb_sheet.currentData() is None:
+            self.cmb_sheet.blockSignals(True)
+            self.cmb_sheet.setItemText(0, "自动识别（%s）" % sheet_used)
+            self.cmb_sheet.blockSignals(False)
         self._set_busy(False)
         if getattr(self.progress, "_anim", None) is not None:
             try:
@@ -1409,7 +1463,10 @@ class MainWindow(QMainWindow):
             self.lbl_status_text.setText("可预览 / 导出")
             Toast.show_toast(self, "转换完成：%d 行，%d 个警告"
                              % (len(result.rows), len(result.warnings)), "ok")
-        self.lbl_file_meta.setText("已转换 · %d 行" % len(result.rows))
+        meta_txt = "已转换 · %d 行" % len(result.rows)
+        if sheet_used:
+            meta_txt += " · Sheet:%s" % sheet_used
+        self.lbl_file_meta.setText(meta_txt)
         self._update_actions()
 
     def do_export(self) -> None:

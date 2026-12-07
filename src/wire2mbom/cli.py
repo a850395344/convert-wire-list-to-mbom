@@ -23,6 +23,9 @@ def _print_result(result) -> None:
     print("=" * 72)
     print("源文件：%s" % result.src_path)
     print("模板  ：%s" % result.template_id)
+    if result.meta.get("_sheet_name"):
+        print("Sheet ：%s（表头第 %s 行）" % (
+            result.meta.get("_sheet_name"), result.meta.get("_header_row", "-")))
     print("输出行：%d    错误：%d    警告：%d    耗时：%d ms" % (
         len(result.rows), len(result.errors), len(result.warnings), result.elapsed_ms))
     if result.output_path:
@@ -53,7 +56,11 @@ def cmd_convert(args) -> int:
             print("点位表读取失败：%s" % e)
             return 2
     pipeline = Pipeline(template=template, kanban_lookup=db.kanban_lookup, points=points)
-    result = pipeline.run(args.src, args.out if not args.no_export else None)
+    result = pipeline.run(
+        args.src,
+        args.out if not args.no_export else None,
+        sheet=getattr(args, "sheet", None),
+    )
     db.save_run(result)
     _print_result(result)
     if not result.ok:
@@ -99,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--points", help="点位表（压接线/搭铁线点位，可选；模板可用 run_gui 里下载）")
     p.add_argument("--out", required=False, help="输出 MBOM 路径（默认同目录 *_MBOM.xlsx）")
     p.add_argument("--template", default=None, help="模板 id（默认第一个）")
+    p.add_argument("--sheet", default=None, help="指定 Sheet 名称或序号（从 0 开始，默认自动选表）")
     p.add_argument("--no-export", action="store_true", help="只转换不导出（测试用）")
     p.set_defaults(func=cmd_convert)
 

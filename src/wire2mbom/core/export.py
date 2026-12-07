@@ -230,7 +230,8 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
                     % (st.get("crimp", {}).get("端子1", 0), st.get("crimp", {}).get("端子2", 0))),
         ("下料长度", "绞合后 = 回路表净长度；不厂内绞合时绞前=绞后；厂内绞合（绞合线非空）绞前留 '-' 待 ME"),
         ("材料名称", "按项目词表归类：单线/压接线/双绞线TW/双绞压接线TW/屏蔽线MC/屏蔽层引线/天线/铝线/气囊总成"),
-        ("变体列", "%d 个变体：%s" % (len(result.variants), "、".join(result.variants))),
+        ("变体列", ("%d 个变体：%s" % (len(result.variants), "、".join(result.variants)))
+                   if result.variants else "0 个变体（按单配置全量导出 43 列 MBOM）"),
         ("", ""),
         ("本次自动处理的实例数", ""),
         ("过桥线（两端都是压接点）", "%d 行：双绞过桥不拆端、不单独成组；屏蔽层过桥强制并入同 MC 屏蔽线组" % st.get("过桥行数", 0)),

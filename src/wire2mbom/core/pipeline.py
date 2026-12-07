@@ -36,7 +36,8 @@ class Pipeline:
 
     # ------------------------------------------------------------ 主入口
     def run(self, src_path: str | Path, out_path: str | Path | None = None,
-            progress=None) -> ConvertResult:
+            progress=None, sheet: int | str | None = None,
+            overrides: dict | None = None) -> ConvertResult:
         t0 = time.perf_counter()
         src_path = str(src_path)
         result = ConvertResult(src_path=src_path, template_id=self.template.get("id", ""))
@@ -52,9 +53,11 @@ class Pipeline:
         try:
             step(5, "读取线表：%s" % Path(src_path).name)
             reader = WireListReader(self.template, self.rules)
-            meta, variants, records = reader.read(src_path)
+            meta, variants, records = reader.read(src_path, sheet=sheet, overrides=overrides)
             result.meta, result.variants = meta, variants
-            log.info("读取完成：%d 行线，%d 个变体", len(records), len(variants))
+            log.info("读取完成（Sheet=%s，表头第%s行）：%d 行线，%d 个变体",
+                     meta.get("_sheet_name", "-"), meta.get("_header_row", "-"),
+                     len(records), len(variants))
 
             step(25, "转换与分组…")
             rows, stats = build_rows(meta, variants, records, self.rules, self.points)

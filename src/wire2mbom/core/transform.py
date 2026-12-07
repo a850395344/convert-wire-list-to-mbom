@@ -365,6 +365,21 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
     for cid, groups in comp_groups.items():
         crows = [r for r in twin_rows if src_comp.get(r.get("_src")) == cid]
         crows += assigned.get(cid, [])
+        if not variants:
+            for r in crows:
+                nr = dict(r)
+                nr["_grp_key"] = ("双绞压接线", cid, ())
+                nr["_grp_tw"] = comp_tw.get(cid, "")
+                nr["_configs"] = ()
+                nr["_variants"] = []
+                uid = nr.get("_row_uid")
+                if uid in seen_src:
+                    nr["_dup"] = True
+                else:
+                    seen_src.add(uid)
+                    nr["_dup"] = False
+                new_rows.append(nr)
+            continue
         for gi, (cfg_idx, _sig) in enumerate(groups):
             for r in crows:
                 pat = str(r.get("_pat") or "")

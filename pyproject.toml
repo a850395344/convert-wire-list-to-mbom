@@ -25,9 +25,11 @@ dependencies = [
 dev = ["pytest>=8.0", "pyinstaller>=6.6"]
 
 [project.urls]
-Homepage = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
+Homepage = "https://github.com/a850395344/convert-wire-list-to-mbom"
+Repository = "https://github.com/a850395344/convert-wire-list-to-mbom"
+Mirror = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
 Source = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
-Issues = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/issues"
+Issues = "https://github.com/a850395344/convert-wire-list-to-mbom/issues"
 
 [project.scripts]
 wire2mbom = "wire2mbom.cli:main"

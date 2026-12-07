@@ -1,0 +1,104 @@
+{
+  "$comment": "通用自适应线表模板：自动选择最佳 Sheet、自动识别表头行与列名、自动探测变体列（支持 0~N 个变体）。",
+  "id": "auto_wirelist",
+  "name": "自动识别（通用模板）",
+  "version": "1.0",
+  "auto_detect": true,
+  "sheet_index": null,
+  "header_row": 4,
+  "data_start_row": 5,
+  "max_header_scan": 60,
+  "variants": {
+    "auto_detect": true,
+    "name_from_header": true,
+    "mark_value": "X",
+    "mark_values": [
+      "X",
+      "x",
+      "√",
+      "✓",
+      "1",
+      "Y",
+      "是",
+      "●"
+    ],
+    "allow_zero": true
+  },
+  "config_column": "配置",
+  "meta_rules": [
+    {
+      "field": "车型",
+      "label_prefix": "车型",
+      "value": "right"
+    },
+    {
+      "field": "车型",
+      "label_prefix": "项目",
+      "value": "right"
+    },
+    {
+      "field": "日期",
+      "label_prefix": "日期",
+      "value": "right"
+    },
+    {
+      "field": "版本",
+      "label_prefix": "版本",
+      "value": "same_cell_after_colon"
+    },
+    {
+      "field": "版本",
+      "label_prefix": "版次",
+      "value": "same_cell_after_colon"
+    },
+    {
+      "field": "图纸号",
+      "label_prefix": "图纸号",
+      "value": "right"
+    },
+    {
+      "field": "图纸号",
+      "label_prefix": "图号",
+      "value": "right"
+    }
+  ],
+  "meta_fallback": {
+    "图纸号": {
+      "from_column": "图纸号"
+    },
+    "车系": {
+      "from_column": "图纸号",
+      "slice": [
+        0,
+        3
+      ]
+    }
+  },
+  "required_fields": [
+    "回路号",
+    "左标号",
+    "右标号"
+  ],
+  "optional_fields": [
+    "基线号",
+    "供应商零件号",
+    "线径",
+    "颜色",
+    "净长度",
+    "绞合线",
+    "线种",
+    "配置",
+    "备注",
+    "左孔位",
+    "左端子",
+    "左防水栓",
+    "右孔位",
+    "右端子",
+    "右防水栓",
+    "图纸号"
+  ],
+  "skip_rows": {
+    "comment": "整行都为空/'-' 的行跳过"
+  },
+  "reader_engine": "openpyxl"
+}

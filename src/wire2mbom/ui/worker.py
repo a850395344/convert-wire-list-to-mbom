@@ -17,16 +17,24 @@ class ConvertWorker(QThread):
     finished_ok = Signal(object)     # ConvertResult
     failed = Signal(str)
 
-    def __init__(self, pipeline: Pipeline, src: str, out: str | None = None, parent=None):
+    def __init__(self, pipeline: Pipeline, src: str, out: str | None = None,
+                 parent=None, sheet=None, overrides: dict | None = None):
         super().__init__(parent)
         self.pipeline = pipeline
         self.src = src
         self.out = out
+        self.sheet = sheet
+        self.overrides = overrides
 
     def run(self) -> None:  # noqa: D401
         try:
-            result = self.pipeline.run(self.src, self.out,
-                                       progress=lambda p, m: self.progress.emit(p, m))
+            result = self.pipeline.run(
+                self.src,
+                self.out,
+                progress=lambda p, m: self.progress.emit(p, m),
+                sheet=self.sheet,
+                overrides=self.overrides,
+            )
             self.finished_ok.emit(result)
         except Exception as e:  # 兜底
             log.exception("转换线程异常")

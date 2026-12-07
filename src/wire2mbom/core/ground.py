@@ -136,6 +136,8 @@ def build_components(records, rules: dict, points=None) -> tuple[dict, list[dict
 def config_groups(component: dict, wires: dict, variants: list[str]):
     """按 12 个配置列的回路号集合拆分；集合相同合并。"""
     rows = [wires[s] for s in component["rows"]]
+    if not variants:
+        return [{"configs": (), "rows": [(w, (), ()) for w in rows]}] if rows else []
     sets: dict[int, frozenset] = {}
     for j in range(len(variants)):
         sig = frozenset(str(w["rec"].get("回路号") or "") for w in rows
