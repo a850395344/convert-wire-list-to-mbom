@@ -147,6 +147,23 @@ def _is_press_point(row: dict, side: str) -> bool:
     return _norm(row.get("护套" + side)).startswith("BDS")
 
 
+def _bridge_weld_points(row: dict, sep: str) -> list[str]:
+    """多焊点行返回按焊点代号顺序拆分的点位列表；单焊点/非过桥返回空。"""
+    weld_raw = _text(row.get("焊点代号"))
+    if weld_raw and weld_raw != NULL and sep in weld_raw:
+        pts = [_norm(p) for p in weld_raw.split(sep) if _norm(p)]
+        if len(pts) > 1:
+            return pts
+    if all(_is_press_point(row, s) for s in ("1", "2")):
+        return [_norm(row.get("护套1")), _norm(row.get("护套2"))]
+    return []
+
+
+def _join_ebom_field(items: list[dict | None], key: str, sep: str) -> str:
+    """按焊点顺序拼接多个 EBOM 字段值；缺失侧保留 '-' 占位。"""
+    return sep.join((item[key] or NULL) if item else NULL for item in items)
+
+
 def _unique_terminal(maps: EbomMaps, term: str):
     if not term:
         return None
@@ -215,6 +232,32 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
                         "回路号": row.get("图纸号"), "源表行": row.get("_src"),
                         "护套": row.get("护套" + side), "雨塞": seal,
                     })
+
+        sep = str(rules.get("weld", {}).get("bridge_separator", "&"))
+        bridge_points = _bridge_weld_points(row, sep)
+        if bridge_points:
+            # 多焊点过桥线（如 BDS010&BDS012）：按焊点顺序用 & 拼接两侧工艺与 Jetty 码
+            press_items = [
+                maps.terminal_by_point.get(pt) if pt.startswith("BDS") else None
+                for pt in bridge_points
+            ]
+            if any(press_items):
+                row["处理方式"] = _join_ebom_field(press_items, "spn", sep)
+                row["处理方式Jetty码"] = _join_ebom_field(press_items, "jetty", sep)
+                stats["处理方式已填"] += 1
+            elif any(pt.startswith("BDS") for pt in bridge_points) or any(
+                _is_press_point(row, s) for s in ("1", "2")
+            ):
+                stats["处理方式缺失"] += 1
+
+            proc_items = [maps.process_by_point.get(pt) for pt in bridge_points]
+            if any(proc_items):
+                row["绝缘方式"] = _join_ebom_field(proc_items, "spn", sep)
+                row["绝缘方式Jetty码"] = _join_ebom_field(proc_items, "jetty", sep)
+                stats["绝缘方式已填"] += 1
+            elif any(_is_point_end(row, s, rules) for s in ("1", "2")):
+                stats["绝缘方式缺失"] += 1
+            continue
 
         # 处理方式：仅压接钉 BDS 端子
         point_terms = []

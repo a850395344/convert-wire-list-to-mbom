@@ -447,6 +447,83 @@ def test_ebom_enrich_press_ground():
     assert ground["绝缘方式"] == "SHINK-SPN"
     assert stats["处理方式已填"] == 1
 
+
+def test_ebom_enrich_multi_weld_bridge():
+    """多焊点过桥线（如 BDS010&BDS012）必须按焊点顺序用 & 同时写出全部焊点工艺。"""
+    from wire2mbom.core.ebom import EbomMaps, enrich_rows
+
+    maps = EbomMaps()
+    maps.terminal_by_point = {
+        "BDS010": {"spn": "TM-1011000", "jetty": "1TM-00502"},
+        "BDS012": {"spn": "TM-1011000", "jetty": "1TM-00502"},
+        "BDS228": {"spn": "TM-1011000", "jetty": "1TM-00502"},
+        "BDS202": {"spn": "TM-1011003", "jetty": "1TM-00505"},
+        "BDS110": {"spn": "TM-1011000", "jetty": "1TM-00502"},
+    }
+    maps.process_by_point = {
+        "BDS010": {"part": "胶带", "kind": "tape", "spn": "YL1064", "jetty": "1TP-00392"},
+        "BDS012": {"part": "胶带", "kind": "tape", "spn": "YL1064", "jetty": "1TP-00392"},
+        "BDS228": {"part": "胶带", "kind": "tape", "spn": "YL1064", "jetty": "1TP-00392"},
+        "BDS202": {"part": "收缩管", "kind": "shrink", "spn": "1GM 972 913", "jetty": "1ST-00008-50"},
+        "BDS110": {"part": "胶带", "kind": "tape", "spn": "YL1064", "jetty": "1TP-00392"},
+    }
+    rows = [
+        {"图纸号": "W1", "护套1": "BDS010", "孔位1": "R", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "BDS012", "孔位2": "L", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "焊点代号": "BDS010&BDS012", "焊点方向": "R&L",
+         "处理方式": "-", "处理方式Jetty码": "-", "绝缘方式": "-", "绝缘方式Jetty码": "-", "_src": 1},
+        {"图纸号": "W2", "护套1": "BDS228", "孔位1": "R", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "BDS202", "孔位2": "R", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "焊点代号": "BDS228&BDS202", "焊点方向": "R&R",
+         "处理方式": "-", "处理方式Jetty码": "-", "绝缘方式": "-", "绝缘方式Jetty码": "-", "_src": 2},
+        {"图纸号": "W3", "护套1": "BDS403", "孔位1": "R", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "BDS110", "孔位2": "L", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "焊点代号": "BDS403&BDS110", "焊点方向": "R&L",
+         "处理方式": "-", "处理方式Jetty码": "-", "绝缘方式": "-", "绝缘方式Jetty码": "-", "_src": 3},
+        {"图纸号": "W4", "护套1": "BDS998", "孔位1": "R", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "BDS999", "孔位2": "L", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "焊点代号": "BDS998&BDS999", "焊点方向": "R&L",
+         "处理方式": "-", "处理方式Jetty码": "-", "绝缘方式": "-", "绝缘方式Jetty码": "-", "_src": 4},
+        {"图纸号": "W5", "护套1": "BDS010", "孔位1": "R", "端子1": "-", "端子1Jetty码": "-",
+         "护套2": "GB01", "孔位2": "1", "端子2": "-", "端子2Jetty码": "-",
+         "雨塞1": "-", "雨塞1Jetty码": "-", "雨塞2": "-", "雨塞2Jetty码": "-",
+         "焊点代号": "BDS010", "焊点方向": "R",
+         "处理方式": "-", "处理方式Jetty码": "-", "绝缘方式": "-", "绝缘方式Jetty码": "-", "_src": 5},
+    ]
+    stats = enrich_rows(rows, loader.load_rules(), maps)
+    same_both, diff_both, one_missing, both_missing, single_press_ground = rows
+
+    assert same_both["处理方式"] == "TM-1011000&TM-1011000"
+    assert same_both["处理方式Jetty码"] == "1TM-00502&1TM-00502"
+    assert same_both["绝缘方式"] == "YL1064&YL1064"
+    assert same_both["绝缘方式Jetty码"] == "1TP-00392&1TP-00392"
+
+    assert diff_both["处理方式"] == "TM-1011000&TM-1011003"
+    assert diff_both["处理方式Jetty码"] == "1TM-00502&1TM-00505"
+    assert diff_both["绝缘方式"] == "YL1064&1GM 972 913"
+    assert diff_both["绝缘方式Jetty码"] == "1TP-00392&1ST-00008-50"
+
+    assert one_missing["处理方式"] == "-&TM-1011000"
+    assert one_missing["处理方式Jetty码"] == "-&1TM-00502"
+    assert one_missing["绝缘方式"] == "-&YL1064"
+    assert one_missing["绝缘方式Jetty码"] == "-&1TP-00392"
+
+    assert both_missing["处理方式"] == "-"
+    assert both_missing["处理方式Jetty码"] == "-"
+    assert both_missing["绝缘方式"] == "-"
+    assert both_missing["绝缘方式Jetty码"] == "-"
+
+    assert single_press_ground["处理方式"] == "TM-1011000"
+    assert single_press_ground["处理方式Jetty码"] == "1TM-00502"
+    assert stats["处理方式已填"] == 4
+    assert stats["处理方式缺失"] == 1
+    assert stats["绝缘方式已填"] == 4
+    assert stats["绝缘方式缺失"] == 1
+
 def test_twin_rows_sorted_by_tw_natural():
     """双绞线按 TW 名称自然排序，同 TW 连续。"""
     from wire2mbom.core.transform import sort_rows
