@@ -196,8 +196,12 @@ Public Function EX_Render(ByVal result As Object) As Object
 
     ' 重新生成：删除索引 >= 2 的旧生成页，保留控制台（索引 1）原封不动
     failAt = "清理旧输出页"
+    ' 保留粘贴输入工作表（粘贴线表 / 粘贴EBOM），其余辅助页/结果页重建
     For i = wb.Worksheets.Count To 2 Step -1
-        wb.Worksheets(i).Delete
+        If StrComp(wb.Worksheets(i).Name, "粘贴线表", vbTextCompare) <> 0 _
+           And StrComp(wb.Worksheets(i).Name, "粘贴EBOM", vbTextCompare) <> 0 Then
+            wb.Worksheets(i).Delete
+        End If
     Next i
 
     targetName = EX_UniqueSheetName(wb, desiredTarget, "结果")

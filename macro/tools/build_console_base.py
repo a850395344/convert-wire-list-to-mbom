@@ -11,6 +11,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.cell.cell import Cell
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 FONT = "Microsoft YaHei"
@@ -45,7 +46,11 @@ def align(h="left", v="center", wrap=False, indent=0):
 
 
 def style_cells(ws, rng, *, bg=None, font=None, align=None, border=None):
-    for row in ws[rng]:
+    cells = ws[rng]
+    # ws[rng] returns a Cell for single-cell refs (e.g. "A1"); normalize to rows
+    if isinstance(cells, Cell):
+        cells = [[cells]]
+    for row in cells:
         for c in row:
             if bg is not None:
                 c.fill = fill(bg)
@@ -186,6 +191,41 @@ def main() -> None:
         ws[f"AB{r}"] = label
         ws[f"AA{r}"] = ""
     ws["AA1"].number_format = "@"
+    # ---- Card 4: paste input (reference continuity-table V4.6 style) ----
+    style_cells(ws, "B39:M50", bg=WHITE)
+    box_border(ws, "B39:M50")
+    put(ws, "C39:F39", "04   复制粘贴输入", font=f_section, align=align("left", "center"))
+    put(ws, "G39:L39", "无需文件 · 直接从 Excel/WPS 复制粘贴数据", font=Font(name=FONT, size=9, color=SECOND),
+        align=align("right", "top"))
+    put(ws, "C41:F41", "粘贴线表", font=f_label, align=align("left", "center"))
+    put(ws, "C42:J42", "1.  切换到「粘贴线表」工作表（下方标签栏）", font=f_value, align=align("left", "center"))
+    put(ws, "C43:J43", "2.  把 Excel/WPS 里的线表区域（含表头行）复制粘贴到 A1", font=f_value, align=align("left", "center"))
+    put(ws, "C44:J44", "3.  回到操作台点「粘贴线表并生成」→ 自动识别表头并生成 MBOM", font=f_value, align=align("left", "center"))
+    put(ws, "C45:J45", "支持任意模板：回路号、左/右标号、左/右孔位、左/右端子、颜色、配置等；缺列按 “-” 处理", font=f_hint,
+        align=align("left", "center"))
+    put(ws, "C47:F47", "粘贴 EBOM", font=f_label, align=align("left", "center"))
+    put(ws, "C48:J48", "1.  切换到「粘贴EBOM」工作表 → 把 EBOM 数据粘贴到 A1", font=f_value, align=align("left", "center"))
+    put(ws, "C49:J49", "2.  回到操作台点「粘贴 EBOM」→ 生成时补全端子 / Jetty / 雨塞 / 工艺", font=f_value, align=align("left", "center"))
+    put(ws, "C50:J50", "要求：材料名称/Part Name、图纸号/Drawing ID、捷翼号、厂家号在前 23 列内；粘贴后保留不删，下次生成可继续用", font=f_hint,
+        align=align("left", "center"))
+    for r in range(38, 51):
+        ws.row_dimensions[r].height = 16
+    # ---- Paste wirelist sheet (reference continuity-table input sheet) ----
+    ws_in = wb.create_sheet("粘贴线表")
+    ws_in.sheet_view.showGridLines = True
+    ws_in.sheet_properties.tabColor = INFO
+    put(ws_in, "A1", "↓ 把线表数据（含表头行）复制粘贴到 A2 以下的任意位置；识别支持中英文别名与双行表头",
+        font=Font(name=FONT, size=9, bold=True, color=SECOND), align=align("left", "center"))
+    ws_in.row_dimensions[1].height = 20
+    ws_in.freeze_panes = "A2"
+    # ---- Paste EBOM sheet ----
+    ws_eb = wb.create_sheet("粘贴EBOM")
+    ws_eb.sheet_view.showGridLines = True
+    ws_eb.sheet_properties.tabColor = DANGER
+    put(ws_eb, "A1", "↓ 把 EBOM 数据（含表头，前 23 列 A..W）复制粘贴到 A2 以下的任意位置",
+        font=Font(name=FONT, size=9, bold=True, color=SECOND), align=align("left", "center"))
+    ws_eb.row_dimensions[1].height = 20
+    ws_eb.freeze_panes = "A2"
     wb.save(target)
     print("saved", target)
 

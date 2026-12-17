@@ -379,6 +379,128 @@ ErrHandler:
     UI_InfoBad "C17", "点位表模板保存失败  ·  " & Replace(Err.Description, vbCr, " ")
 End Sub
 
+ ' ---------------------------------------------------------------- 复制粘贴输入（线表）
+ ' 从「粘贴线表」工作表读取粘贴区数据，写入临时 .xlsx，走与「选择线表」完全相同的 RD_Read/PL_Run 处理路径，结果 100% 一致。
+Public Sub W2M_PasteWirelist()
+    Dim ws As Worksheet, srcWs As Object
+    Dim wbTemp As Object, wsTemp As Object, vals As Variant
+    Dim tempPath As String, lastR As Long, lastC As Long, r As Long, c As Long
+    Dim oldScreen As Boolean
+    On Error GoTo ErrHandler
+    If mBusy Then Exit Sub
+    Set ws = UI_Sheet()
+
+    On Error Resume Next
+    Set srcWs = ThisWorkbook.Worksheets("粘贴线表")
+    On Error GoTo ErrHandler
+    If srcWs Is Nothing Then
+        UI_InfoBad "C42", "找不到「粘贴线表」工作表，请使用最新成品。"
+        Exit Sub
+    End If
+
+    lastR = srcWs.UsedRange.Rows.Count
+    lastC = srcWs.UsedRange.Columns.Count
+    If lastR < 2 Then
+        UI_InfoBad "C42", "粘贴区为空，请先把线表数据（含表头）粘贴到「粘贴线表」工作表的 A1。"
+        Exit Sub
+    End If
+
+    tempPath = Environ$("TEMP") & "\w2m_paste_wirelist_" & Format$(Now, "yyyymmdd_hhnnss") & ".xlsx"
+    Set wbTemp = Application.Workbooks.Add
+    Set wsTemp = wbTemp.Worksheets(1)
+
+    ' 从第 2 行开始复制（跳过第 1 行说明文本），写到 temp 的 A1，使布局与原始文件一致
+    Dim pasteRng As Object
+    Set pasteRng = srcWs.Range(srcWs.Cells(2, 1), srcWs.Cells(lastR, lastC))
+    vals = pasteRng.Value2
+    If IsArray(vals) Then
+        wsTemp.Range("A1").Resize(UBound(vals, 1), UBound(vals, 2)).Value = vals
+    Else
+        wsTemp.Range("A1").Value = vals
+    End If
+
+    On Error Resume Next
+    wbTemp.SaveAs Filename:=tempPath, FileFormat:=51
+    wbTemp.Close False
+    Set wbTemp = Nothing
+    On Error GoTo ErrHandler
+
+    W2M_Trace "W2M_PasteWirelist: temp=" & tempPath & " rows=" & CStr(lastR)
+    UI_SetValue ws, "AA1", tempPath
+    UI_Pill "就绪", UI_C_SOFT, UI_C_PRIMARY
+
+    oldScreen = Application.ScreenUpdating
+    Application.ScreenUpdating = False
+    UI_RunGeneration
+    Application.ScreenUpdating = oldScreen
+
+    ' 清理临时文件
+    On Error Resume Next
+    Kill tempPath
+    On Error GoTo ErrHandler
+    Exit Sub
+
+ErrHandler:
+    UI_InfoBad "C42", "粘贴线表导入失败：" & Replace(Err.Description, vbCr, " ")
+    UI_Pill "需处理", UI_C_DANGER, UI_C_DANGER
+End Sub
+
+' ---------------------------------------------------------------- 复制粘贴输入（EBOM）
+' 从「粘贴EBOM」工作表读取粘贴区数据，写入临时 .xlsx，作为 EBOM 路径存入 AA2。
+Public Sub W2M_PasteEbom()
+    Dim ws As Worksheet, srcWs As Object
+    Dim wbTemp As Object, wsTemp As Object, vals As Variant
+    Dim tempPath As String, lastR As Long, lastC As Long
+    On Error GoTo ErrHandler
+    If mBusy Then Exit Sub
+    Set ws = UI_Sheet()
+
+    On Error Resume Next
+    Set srcWs = ThisWorkbook.Worksheets("粘贴EBOM")
+    On Error GoTo ErrHandler
+    If srcWs Is Nothing Then
+        UI_InfoBad "C48", "找不到「粘贴EBOM」工作表，请使用最新成品。"
+        Exit Sub
+    End If
+
+    lastR = srcWs.UsedRange.Rows.Count
+    lastC = srcWs.UsedRange.Columns.Count
+    If lastR < 2 Then
+        UI_InfoBad "C48", "粘贴区为空，请先把 EBOM 数据（含表头）粘贴到「粘贴EBOM」工作表的 A1。"
+        Exit Sub
+    End If
+
+    tempPath = Environ$("TEMP") & "\w2m_paste_ebom_" & Format$(Now, "yyyymmdd_hhnnss") & ".xlsx"
+    Set wbTemp = Application.Workbooks.Add
+    Set wsTemp = wbTemp.Worksheets(1)
+
+    ' 从第 2 行开始复制（跳过第 1 行说明文本），写到 temp 的 A1，使布局与原始文件一致
+    Dim pasteRng As Object
+    Set pasteRng = srcWs.Range(srcWs.Cells(2, 1), srcWs.Cells(lastR, lastC))
+    vals = pasteRng.Value2
+    If IsArray(vals) Then
+        wsTemp.Range("A1").Resize(UBound(vals, 1), UBound(vals, 2)).Value = vals
+    Else
+        wsTemp.Range("A1").Value = vals
+    End If
+
+    On Error Resume Next
+    wbTemp.SaveAs Filename:=tempPath, FileFormat:=51
+    wbTemp.Close False
+    Set wbTemp = Nothing
+    On Error GoTo ErrHandler
+
+    W2M_Trace "W2M_PasteEbom: temp=" & tempPath & " rows=" & CStr(lastR)
+    UI_SetValue ws, "AA2", tempPath
+    UI_Pill "就绪", UI_C_SOFT, UI_C_PRIMARY
+    UI_ActionStatus "○  EBOM 已粘贴  ·  请点「生成 MBOM」继续", UI_C_ALT, UI_C_SECOND, False, False
+    Exit Sub
+
+ErrHandler:
+    UI_InfoBad "C48", "EBOM 粘贴导入失败：" & Replace(Err.Description, vbCr, " ")
+    UI_Pill "需处理", UI_C_DANGER, UI_C_DANGER
+End Sub
+
 Public Sub W2M_ClearSelections()
     Dim ws As Worksheet
     On Error Resume Next

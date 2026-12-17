@@ -7,7 +7,7 @@ $wb = $null
 try {
     $wb = $xl.Workbooks.Open($WorkbookPath, 0, $false)
     $ws = $wb.Worksheets.Item(1)
-    foreach ($old in @('btnPickWirelist','btnPickEbom','btnPickPoints','btnClearSelections','btnGenerateMbom','btnDownloadPointsTpl','btnChangelog')) {
+    foreach ($old in @('btnPickWirelist','btnPickEbom','btnPickPoints','btnClearSelections','btnGenerateMbom','btnDownloadPointsTpl','btnChangelog','btnPasteWirelist','btnPasteEbom')) {
         for ($i = $ws.Shapes.Count; $i -ge 1; $i--) {
             $sh = $ws.Shapes.Item($i)
             if ($sh.Name -eq $old) { $sh.Delete() }
@@ -54,6 +54,8 @@ try {
     $capPoints = (TextOf @(0x9009,0x62E9,0x70B9,0x4F4D,0x8868)) + [char]0x2026
     $capPointsTpl = (TextOf @(0x4E0B,0x8F7D,0x70B9,0x4F4D,0x8868,0x6A21,0x672F))
     $capChangelog = (TextOf @(0x724C,0x65D3,0x65E5,0x6027))
+    $capPasteWire = (TextOf @(0x7C98,0x8D34,0x7EBF,0x8868,0x5E76,0x751F,0x6210))
+    $capPasteEbom = (TextOf @(0x7C98,0x8D34)) + ' EBOM'
     $capGenerate = (TextOf @(0x751F,0x6210)) + ' MBOM'
     Add-Button 'btnClearSelections' $capClear 'K5:L5' 78.0 20.0 $whiteFill 1 $strongLine $secondaryText 9.0 $false 'W2M_ClearSelections' $true
     Add-Button 'btnPickWirelist' $capWire 'K7:L9' 136.0 26.0 $primaryFill 0 0 $primaryText 10.5 $true 'W2M_PickWirelist' $false
@@ -61,6 +63,8 @@ try {
     Add-Button 'btnPickPoints' $capPoints 'K15:L17' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PickPoints' $false
     Add-Button 'btnDownloadPointsTpl' $capPointsTpl 'K19:L19' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_DownloadPointsTpl' $false
     Add-Button 'btnChangelog' $capChangelog 'K21:L21' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_ShowChangelog' $false
+    Add-Button 'btnPasteWirelist' $capPasteWire 'K42:L43' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PasteWirelist' $false
+    Add-Button 'btnPasteEbom' $capPasteEbom 'K48:L49' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PasteEbom' $false
     Add-Button 'btnGenerateMbom' $capGenerate 'C25:D26' 204.0 34.0 $primaryFill 0 0 $primaryText 14.0 $true 'W2M_Generate' $false
     $wb.Save()
     Write-Output ('shapes=' + $ws.Shapes.Count)

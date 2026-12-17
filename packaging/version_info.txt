@@ -3,8 +3,8 @@ VSVersionInfo(
   kids=[StringFileInfo([StringTable('080404b0', [
     StringStruct('CompanyName', '长春捷翼汽车零部件有限公司'),
     StringStruct('FileDescription', '线表转 MBOM'),
-    StringStruct('FileVersion', '1.6.3'),
+    StringStruct('FileVersion', '1.6.4'),
     StringStruct('InternalName', 'wire2mbom'),
     StringStruct('OriginalFilename', 'wire2mbom.exe'),
     StringStruct('ProductName', '线表转 MBOM'),
-    StringStruct('ProductVersion', '1.6.3')])]), VarFileInfo([VarStruct('Translation', [2052, 1200])])])
+    StringStruct('ProductVersion', '1.6.4')])]), VarFileInfo([VarStruct('Translation', [2052, 1200])])])
