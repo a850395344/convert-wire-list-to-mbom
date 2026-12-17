@@ -26,6 +26,11 @@ BORDER = "E2E8F0"
 STRONG = "CBD5E1"
 INFO = "2563EB"
 DANGER = "D14343"
+SUCCESS = "10B981"
+WARN = "F59E0B"
+AUTHOR_HOME = "https://dream.learnpro.com.cn"
+GITEE_REPO = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
+GITHUB_REPO = "https://github.com/a850395344/convert-wire-list-to-mbom"
 
 THIN_EDGE = Side(style="thin", color=BORDER)
 STRONG_EDGE = Side(style="thin", color=STRONG)
@@ -92,12 +97,13 @@ def main() -> None:
         ws.column_dimensions[get_column_letter(idx)].hidden = True
     heights = {1: 6, 2: 16, 3: 38, 4: 2, 5: 24, 6: 4, 7: 18, 8: 18, 9: 18, 10: 5,
                11: 18, 12: 18, 13: 18, 14: 5, 15: 18, 16: 18, 17: 18, 18: 4,
-               19: 10, 20: 24, 21: 4, 22: 24, 23: 16, 24: 5, 25: 22, 26: 22, 27: 4,
-               28: 10, 29: 24, 30: 4, 31: 18, 32: 18, 33: 18, 34: 4, 35: 6, 36: 18}
+               19: 28, 20: 24, 21: 4, 22: 24, 23: 16, 24: 8, 25: 22, 26: 22, 27: 4,
+               28: 10, 29: 24, 30: 4, 31: 18, 32: 18, 33: 18, 34: 4, 35: 6, 36: 18, 37: 14}
+    # Row 19 also hosts the points-template download button (between the two cards).
     for r, h in heights.items():
         ws.row_dimensions[r].height = h
     # Canvas background.
-    style_cells(ws, "A1:M36", bg=CANVAS)
+    style_cells(ws, "A1:M37", bg=CANVAS)
     base = Font(name=FONT, size=10, color=TEXT)
     f_title = Font(name=FONT, size=24, bold=True, color=TEXT)
     f_kicker = Font(name=FONT, size=9, bold=True, color=SECOND)
@@ -168,11 +174,13 @@ def main() -> None:
     put(ws, "C32:L32", "选择线表后可生成；校验信息会与源线表、输出行保持可追溯。", font=Font(name=FONT, size=10, color=SECOND),
         align=align("left", "center"))
     put(ws, "C33:L33", "结果页以「待核对」命名，仅作为核对底稿，不表示已批准投产。", font=f_hint, align=align("left", "center"))
-    # Footer.
-    put(ws, "B36:H36", "wire2mbom  ·  Calm Precision  ·  表格宏离线工作底稿", font=Font(name=FONT, size=8.5, color=WEAK),
+    # Footer: author + public repositories (plain text, easy to copy; no hyperlink prompts in WPS).
+    put(ws, "B36:H36", "作者：Dream  ·  主页 " + AUTHOR_HOME, font=Font(name=FONT, size=8.5, color=WEAK),
         align=align("left", "center"))
-    put(ws, "I36:L36", "结果页：项目名称 + MBOM待核对", font=Font(name=FONT, size=8.5, color=WEAK),
+    put(ws, "I36:L36", "Gitee  " + GITEE_REPO, font=Font(name=FONT, size=8.5, color=WEAK),
         align=align("right", "center"))
+    put(ws, "B37:L37", "GitHub  " + GITHUB_REPO + "  ·  wire2mbom 表格宏  ·  Calm Precision", font=Font(name=FONT, size=8.5, color=WEAK),
+        align=align("left", "center"))
     # Internal state cells (hidden columns AA:AB).
     for r, label in enumerate(["wirelist", "ebom", "points", "lastStatus"], start=1):
         ws[f"AB{r}"] = label

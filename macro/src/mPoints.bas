@@ -457,3 +457,101 @@ Private Function PT_IsOoxmlWorkbook(ByVal wb As Object) As Boolean
     If Err.Number <> 0 Then Exit Function
     If ff = 51 Or ff = 52 Or ff = 53 Or ff = 54 Or ff = 55 Or ff = 61 Then PT_IsOoxmlWorkbook = True
 End Function
+
+' ---------------------------------------------------------------- 点位表模板导出
+' 与桌面 Python 软件 core.points.write_template 字段一致的三页签模板：
+' 「压接线点位」「搭铁线点位」表头 = 点位编号 / 备注；示例行可删可改。
+' targetPath：用户选择或默认的完整保存路径（.xlsx）。保存成功返回 True。
+Public Function PT_ExportTemplate(ByVal targetPath As String) As Boolean
+    Dim wbT As Object, wsW As Object, wsG As Object, wsN As Object
+    Dim oldAlerts As Boolean, oldScreen As Boolean
+    On Error GoTo EH
+    If Len(PyStrip(targetPath)) = 0 Then Exit Function
+    oldAlerts = Application.DisplayAlerts
+    oldScreen = Application.ScreenUpdating
+    Application.DisplayAlerts = False
+    Application.ScreenUpdating = False
+    Set wbT = Application.Workbooks.Add
+    Set wsW = wbT.Worksheets(1)
+    wsW.Name = "压接线点位"
+    PT_TemplatePointSheet wsW, "BDS018", "示例：BDS018 压接点，可删", "BDS137", ""
+    Set wsG = wbT.Worksheets.Add(After:=wsW)
+    wsG.Name = "搭铁线点位"
+    PT_TemplatePointSheet wsG, "GB10", "示例：GB10 搭铁点，可删", "", ""
+    Set wsN = wbT.Worksheets.Add(After:=wsG)
+    wsN.Name = "填写说明"
+    PT_TemplateNoteSheet wsN
+    ' 51 = xlOpenXMLWorkbook（.xlsx）。覆盖已存在文件时不弹确认。
+    wbT.SaveAs Filename:=targetPath, FileFormat:=51
+    wbT.Close False
+    Application.DisplayAlerts = oldAlerts
+    Application.ScreenUpdating = oldScreen
+    PT_ExportTemplate = True
+    W2M_Trace "PT_ExportTemplate saved: " & targetPath
+    Exit Function
+EH:
+    Dim eDesc As String
+    eDesc = Err.Description
+    On Error Resume Next
+    If Not wbT Is Nothing Then wbT.Close False
+    Application.DisplayAlerts = oldAlerts
+    Application.ScreenUpdating = oldScreen
+    On Error GoTo 0
+    W2M_Trace "PT_ExportTemplate failed: " & eDesc
+End Function
+
+' 单页「点位」模板：表头 + 两行示例 + 冻结首行（示例行 2 为空则跳过）。
+Private Sub PT_TemplatePointSheet(ByVal ws As Object, ByVal code1 As String, ByVal note1 As String, ByVal code2 As String, ByVal note2 As String)
+    Dim headers As Variant, widths As Variant, c As Long
+    headers = Array("点位编号", "备注")
+    widths = Array(16#, 60#)
+    For c = LBound(headers) To UBound(headers)
+        ws.Cells(1, c + 1).NumberFormat = "@"
+        ws.Cells(1, c + 1).Value = headers(c)
+        ws.Cells(1, c + 1).Interior.Color = RGB(232, 246, 239)
+        ws.Cells(1, c + 1).Font.Bold = True
+        ws.Cells(1, c + 1).HorizontalAlignment = -4108
+        ws.Columns(c + 1).ColumnWidth = widths(c)
+    Next c
+    If Len(code1) > 0 Then
+        ws.Cells(2, 1).NumberFormat = "@"
+        ws.Cells(2, 1).Value = code1
+        ws.Cells(2, 2).NumberFormat = "@"
+        ws.Cells(2, 2).Value = note1
+    End If
+    If Len(code2) > 0 Then
+        ws.Cells(3, 1).NumberFormat = "@"
+        ws.Cells(3, 1).Value = code2
+        ws.Cells(3, 2).NumberFormat = "@"
+        ws.Cells(3, 2).Value = note2
+    End If
+    On Error Resume Next
+    ws.Activate
+    ws.Range("A2").Select
+    ActiveWindow.FreezePanes = True
+    On Error GoTo 0
+End Sub
+
+' 「填写说明」模板页：与桌面软件同文案。
+Private Sub PT_TemplateNoteSheet(ByVal ws As Object)
+    Dim lines As Variant, i As Long
+    lines = Array( _
+        "点位表填写说明", _
+        "", _
+        "1. 「压接线点位」：填点位编号（如 BDS018）、备注（可选）。", _
+        "2. 「搭铁线点位」：填点位编号（如 GB10/GB04）、备注（可选）。", _
+        "3. 方向/看板级别不在这张表里填：方向由源表孔位 R/L 判断，看板级别按现有规则自动判断。", _
+        "4. 填了的会优先使用；点位表不修改线表，只用于识别。", _
+        "5. 示例行可删可改；点位编号必填，其它列可空。")
+    For i = LBound(lines) To UBound(lines)
+        ws.Cells(i + 1, 1).NumberFormat = "@"
+        ws.Cells(i + 1, 1).Value = lines(i)
+        If i = LBound(lines) Then
+            ws.Cells(i + 1, 1).Font.Bold = True
+            ws.Cells(i + 1, 1).Font.Size = 14
+        ElseIf Len(lines(i)) > 0 Then
+            ws.Cells(i + 1, 1).Font.Color = RGB(143, 149, 158)
+        End If
+    Next i
+    ws.Columns(1).ColumnWidth = 110#
+End Sub

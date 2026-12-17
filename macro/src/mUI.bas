@@ -8,6 +8,20 @@ Private mPrevAlerts As Boolean
 Private mPrevCalc As Variant
 Private mPrevStatus As Variant
 
+Private Const UI_C_CANVAS As String = "F7F9FC"
+Private Const UI_C_WHITE As String = "FFFFFF"
+Private Const UI_C_ALT As String = "F3F6FA"
+Private Const UI_C_PRIMARY As String = "0F5C63"
+Private Const UI_C_SOFT As String = "E8F4F4"
+Private Const UI_C_TEXT As String = "0F172A"
+Private Const UI_C_SECOND As String = "52606D"
+Private Const UI_C_WEAK As String = "8A97A8"
+Private Const UI_C_BORDER As String = "E2E8F0"
+Private Const UI_C_INFO As String = "2563EB"
+Private Const UI_C_DANGER As String = "D14343"
+Private Const UI_C_SUCCESS As String = "10B981"
+Private Const UI_C_WARN As String = "F59E0B"
+
 Private Const PLACEHOLDER_PROJECT As String = "自动取图纸号 / 车型，可手动修改"
 
 Private Function UI_Color(ByVal h As String) As Long
@@ -105,9 +119,9 @@ Private Sub UI_Summary(ByVal line1 As String, ByVal line2 As String, ByVal line3
     ws.Range("C31").Value = line1
     ws.Range("C32").Value = line2
     ws.Range("C33").Value = line3
-    UI_PaintRange ws, "C31:L31", "", IIf(isError, "D14343", "0F172A"), True, False, 10, isError, -4131, 0
-    UI_PaintRange ws, "C32:L32", "", IIf(isError, "52606D", "0F172A"), False, False, 10, True, -4131, 0
-    UI_PaintRange ws, "C33:L33", "", IIf(isError, "8A97A8", "52606D"), False, False, 10, True, -4131, 0
+    UI_PaintRange ws, "C31:L31", "", IIf(isError, UI_C_DANGER, UI_C_TEXT), True, False, 10, isError, -4131, 0
+    UI_PaintRange ws, "C32:L32", "", IIf(isError, UI_C_SECOND, UI_C_TEXT), False, False, 10, True, -4131, 0
+    UI_PaintRange ws, "C33:L33", "", IIf(isError, UI_C_WEAK, UI_C_SECOND), False, False, 10, True, -4131, 0
 End Sub
 
 Public Function UI_DeriveProject(ByVal meta As Object, ByVal srcPath As String) As String
@@ -165,34 +179,34 @@ Private Sub UI_ProjectDisplay(ByVal text As String, ByVal isPlaceholder As Boole
     Dim ws As Worksheet
     Set ws = UI_Sheet()
     ws.Range("E22").Value = text
-    UI_PaintRange ws, "E22:J22", "F7F9FC", IIf(isPlaceholder, "8A97A8", "0F172A"), Not isPlaceholder, False, IIf(isPlaceholder, 10, 11), False, -4131, 1
+    UI_PaintRange ws, "E22:J22", UI_C_CANVAS, IIf(isPlaceholder, UI_C_WEAK, UI_C_TEXT), Not isPlaceholder, False, IIf(isPlaceholder, 10, 11), False, -4131, 1
 End Sub
 
 Private Sub UI_ResetWireTexts()
     Dim ws As Worksheet
     Set ws = UI_Sheet()
     ws.Range("C8").Value = "尚未选择线表文件"
-    UI_PaintRange ws, "C8:J8", "FFFFFF", "52606D", False, False, 11, False, -4131, 0
+    UI_PaintRange ws, "C8:J8", UI_C_WHITE, UI_C_SECOND, False, False, 11, False, -4131, 0
     ws.Range("C9").Value = "点击右侧「选择线表…」· 仅在本机只读解析，不修改源文件"
-    UI_PaintRange ws, "C9:J9", "FFFFFF", "8A97A8", False, False, 9, False, -4131, 0
+    UI_PaintRange ws, "C9:J9", UI_C_WHITE, UI_C_WEAK, False, False, 9, False, -4131, 0
 End Sub
 
 Private Sub UI_ResetEbomTexts()
     Dim ws As Worksheet
     Set ws = UI_Sheet()
     ws.Range("C12").Value = "未导入  ·  允许直接生成 MBOM，对应列保持 “-”"
-    UI_PaintRange ws, "C12:J12", "FFFFFF", "52606D", False, False, 10, False, -4131, 0
+    UI_PaintRange ws, "C12:J12", UI_C_WHITE, UI_C_SECOND, False, False, 10, False, -4131, 0
     ws.Range("C13").Value = "可选  ·  导入后按生产列自动补全端子 / Jetty 码 / 雨塞 / 处理方式 / 绝缘方式"
-    UI_PaintRange ws, "C13:J13", "FFFFFF", "8A97A8", False, False, 9, False, -4131, 0
+    UI_PaintRange ws, "C13:J13", UI_C_WHITE, UI_C_WEAK, False, False, 9, False, -4131, 0
 End Sub
 
 Private Sub UI_ResetPointsTexts()
     Dim ws As Worksheet
     Set ws = UI_Sheet()
     ws.Range("C16").Value = "未导入  ·  不启用搭铁连通分组，不按 GB 前缀兜底"
-    UI_PaintRange ws, "C16:J16", "FFFFFF", "52606D", False, False, 10, False, -4131, 0
+    UI_PaintRange ws, "C16:J16", UI_C_WHITE, UI_C_SECOND, False, False, 10, False, -4131, 0
     ws.Range("C17").Value = "可选  ·  导入后识别压接点、搭铁点、方向与看板级别"
-    UI_PaintRange ws, "C17:J17", "FFFFFF", "8A97A8", False, False, 9, False, -4131, 0
+    UI_PaintRange ws, "C17:J17", UI_C_WHITE, UI_C_WEAK, False, False, 9, False, -4131, 0
 End Sub
 
 Private Sub UI_InfoGood(ByVal addr As String, ByVal text As String)
@@ -203,7 +217,7 @@ Private Sub UI_InfoGood(ByVal addr As String, ByVal text As String)
     If addr = "C9" Then rr = "C9:J9"
     If addr = "C13" Then rr = "C13:J13"
     If addr = "C17" Then rr = "C17:J17"
-    UI_PaintRange ws, rr, "E8F4F4", "0F5C63", True, False, 9, False, -4131, 1
+    UI_PaintRange ws, rr, UI_C_SOFT, UI_C_PRIMARY, True, False, 9, False, -4131, 1
 End Sub
 
 Private Sub UI_InfoBad(ByVal addr As String, ByVal text As String)
@@ -214,7 +228,7 @@ Private Sub UI_InfoBad(ByVal addr As String, ByVal text As String)
     If addr = "C9" Then rr = "C9:J9"
     If addr = "C13" Then rr = "C13:J13"
     If addr = "C17" Then rr = "C17:J17"
-    UI_PaintRange ws, rr, "FDECEC", "D14343", True, False, 9, False, -4131, 1
+    UI_PaintRange ws, rr, UI_C_DANGER, UI_C_DANGER, True, False, 9, False, -4131, 1
 End Sub
 
 ' kind: 1 wirelist, 2 EBOM, 3 points. Returns True on successful preview.
@@ -231,7 +245,7 @@ Public Function UI_ImportPath(ByVal kind As Long, ByVal p As String) As Boolean
         Case 1
             dispAddr = "C8": infoAddr = "C9"
             ws.Range("C8").Value = p
-    UI_PaintRange ws, "C8:J8", "FFFFFF", "0F172A", True, False, 10.5, False, -4131, 0
+    UI_PaintRange ws, "C8:J8", UI_C_WHITE, UI_C_TEXT, True, False, 10.5, False, -4131, 0
             UI_InfoGood "C9", "正在读取线表并识别表头…"
             Set rd = RD_Read(p, "auto_wirelist")
             If Not CBool(rd("ok")) Then
@@ -242,12 +256,12 @@ Public Function UI_ImportPath(ByVal kind As Long, ByVal p As String) As Boolean
                 UI_InfoGood "C9", info
                 rawProject = UI_DeriveProject(meta, p)
                 UI_ProjectDisplay rawProject, False
-                UI_Pill "就绪", "E8F4F4", "0F5C63"
+                UI_Pill "就绪", UI_C_SOFT, UI_C_PRIMARY
             End If
         Case 2
             infoAddr = "C13"
             ws.Range("C12").Value = p
-    UI_PaintRange ws, "C12:J12", "FFFFFF", "0F172A", True, False, 10.5, False, -4131, 0
+    UI_PaintRange ws, "C12:J12", UI_C_WHITE, UI_C_TEXT, True, False, 10.5, False, -4131, 0
             UI_InfoGood "C13", "正在载入 EBOM 生产列…"
             Set maps = EB_Load(p)
             If Not CBool(maps("ok")) Then
@@ -255,12 +269,12 @@ Public Function UI_ImportPath(ByVal kind As Long, ByVal p As String) As Boolean
             Else
                 info = "已载入  ·  " & maps("rows") & " 条材料记录  ·  端子点 " & maps("terminal_by_point").Count & "  ·  防水塞 " & maps("seal_by_pair").Count & "  ·  工艺点 " & maps("process_by_point").Count
                 UI_InfoGood "C13", info
-                UI_Pill "就绪", "E8F4F4", "0F5C63"
+                UI_Pill "就绪", UI_C_SOFT, UI_C_PRIMARY
             End If
         Case 3
             infoAddr = "C17"
             ws.Range("C16").Value = p
-    UI_PaintRange ws, "C16:J16", "FFFFFF", "0F172A", True, False, 10.5, False, -4131, 0
+    UI_PaintRange ws, "C16:J16", UI_C_WHITE, UI_C_TEXT, True, False, 10.5, False, -4131, 0
             UI_InfoGood "C17", "正在载入点位表…"
             Set pts = PT_Load(p)
             If Not CBool(pts("ok")) Then
@@ -269,7 +283,7 @@ Public Function UI_ImportPath(ByVal kind As Long, ByVal p As String) As Boolean
                 info = "已载入  ·  压接点 " & pts("weld").Count & " 个  ·  搭铁点 " & pts("ground").Count & " 个"
                 If pts.Exists("duplicates") Then info = info & "  ·  重复编号 " & pts("duplicates").Count & " 个"
                 UI_InfoGood "C17", info
-                UI_Pill "就绪", "E8F4F4", "0F5C63"
+                UI_Pill "就绪", UI_C_SOFT, UI_C_PRIMARY
             End If
     End Select
     UI_ImportPath = True
@@ -312,7 +326,7 @@ Private Sub UI_Pick(ByVal kind As Long)
     Exit Sub
 PickErr:
     Application.ScreenUpdating = oldScreen
-    UI_Pill "需处理", "FDECEC", "D14343"
+    UI_Pill "需处理", UI_C_DANGER, UI_C_DANGER
     UI_Summary "未完成导入：" & Err.Description, "请检查文件是否被占用或格式是否受支持后重试。", "", True
 End Sub
 
@@ -334,6 +348,37 @@ Public Sub W2M_PickPoints()
     UI_Pick 3
 End Sub
 
+' 下载点位表模板：弹原生保存框，默认保存到成品所在目录，内容与桌面软件一致。
+Public Sub W2M_DownloadPointsTpl()
+    Dim baseDir As String, initPath As String, target As Variant
+    Dim n As Long, ok As Boolean, msg As String
+    If mBusy Then Exit Sub
+    On Error GoTo ErrHandler
+    baseDir = ThisWorkbook.Path
+    If Len(baseDir) = 0 Then baseDir = CurDir$
+    initPath = baseDir & "\点位表模板.xlsx"
+    n = 1
+    Do While Len(Dir$(initPath)) > 0
+        n = n + 1
+        initPath = baseDir & "\点位表模板(" & n & ").xlsx"
+    Loop
+    target = Application.GetSaveAsFilename(InitialFileName:=initPath, _
+        FileFilter:="Excel 工作簿 (*.xlsx), *.xlsx", Title:="下载点位表模板")
+    If VarType(target) = vbBoolean Then Exit Sub  ' 用户取消
+    ok = PT_ExportTemplate(CStr(target))
+    If ok Then
+        UI_InfoGood "C17", "点位表模板已保存  ·  " & CStr(target)
+        UI_Pill "就绪", UI_C_SOFT, UI_C_PRIMARY
+        MsgBox "点位表模板已保存到：" & vbLf & CStr(target), vbInformation, "下载点位表模板"
+    Else
+        UI_InfoBad "C17", "点位表模板保存失败  ·  请检查目标文件是否被占用"
+        UI_Pill "需处理", UI_C_DANGER, UI_C_DANGER
+    End If
+    Exit Sub
+ErrHandler:
+    UI_InfoBad "C17", "点位表模板保存失败  ·  " & Replace(Err.Description, vbCr, " ")
+End Sub
+
 Public Sub W2M_ClearSelections()
     Dim ws As Worksheet
     On Error Resume Next
@@ -347,20 +392,32 @@ Public Sub W2M_ClearSelections()
     UI_ResetEbomTexts
     UI_ResetPointsTexts
     UI_ProjectDisplay PLACEHOLDER_PROJECT, True
-    UI_ActionStatus "○  等待导入      先选择线表；EBOM 与点位表按需添加", "F3F6FA", "52606D", False, False
-    UI_Pill "等待导入", "F3F6FA", "52606D"
+    UI_ActionStatus "○  等待导入      先选择线表；EBOM 与点位表按需添加", UI_C_ALT, UI_C_SECOND, False, False
+    UI_Pill "等待导入", UI_C_ALT, UI_C_SECOND
     UI_Summary "尚未生成 MBOM。", "选择线表后可生成；校验信息会与源线表、输出行保持可追溯。", "结果页以「待核对」命名，仅作为核对底稿，不表示已批准投产。", False
     ThisWorkbook.Worksheets(1).Activate
 End Sub
 
 Public Sub UI_Progress(ByVal pct As Long, ByVal msg As String)
     On Error Resume Next
-    Dim ws As Worksheet
+    Dim ws As Worksheet, fillCols As Long, endCol As Long
     W2M_Trace "UI_Progress " & CStr(pct) & " " & msg
     Set ws = UI_Sheet()
-    UI_Pill "转换中", "E8F4F4", "2563EB"
+    If pct < 0 Then pct = 0
+    If pct > 100 Then pct = 100
+    UI_Pill "转换中", UI_C_SOFT, UI_C_INFO
     ws.Range("E25").Value = "◌  正在转换  ·  " & CStr(pct) & "%  ·  " & msg
-    UI_PaintRange ws, "E25:L26", "E8F4F4", "0F5C63", True, False, 10.5, False, -4131, 1
+    UI_PaintRange ws, "E25:L26", UI_C_SOFT, UI_C_PRIMARY, True, False, 10.5, False, -4131, 1
+    ' 单元格条形进度条（E24:L24，宽 7 列）：整条为淡灰轨道，按 pct 填充主色/成功色
+    fillCols = Int(7 * pct / 100)
+    If fillCols < 0 Then fillCols = 0
+    If pct > 0 And fillCols = 0 Then fillCols = 1
+    If fillCols > 7 Then fillCols = 7
+    UI_PaintRange ws, "E24:L24", IIf(pct = 100, UI_C_SUCCESS, UI_C_WEAK), "", False, False, 0, False, -4131, 0
+    If fillCols > 0 Then
+        endCol = 4 + fillCols  ' E(5) 起算：1→E...7→L
+        UI_PaintRange ws, "E24:" & Chr(64 + endCol) & "24", IIf(pct = 100, UI_C_SUCCESS, UI_C_PRIMARY), "", False, False, 0, False, -4131, 0
+    End If
     Application.StatusBar = "wire2mbom  |  " & CStr(pct) & "%  |  " & msg
     DoEvents
 End Sub
@@ -369,8 +426,8 @@ Private Sub UI_ShowFailure(ByVal msg As String)
     Dim ws As Worksheet
     On Error Resume Next
     Set ws = UI_Sheet()
-    UI_Pill "需处理", "FDECEC", "D14343"
-    UI_ActionStatus "×  转换未完成  ·  请核对下方提示并修正后重试", "FDECEC", "D14343", True, False
+    UI_Pill "需处理", UI_C_DANGER, UI_C_DANGER
+    UI_ActionStatus "×  转换未完成  ·  请核对下方提示并修正后重试", UI_C_DANGER, UI_C_DANGER, True, False
     UI_Summary msg, "请检查所选文件是否为受支持的 Excel 工作簿、是否含有效表头与必需字段。", "未生成新的结果页；已生成的原结果页不会被本次失败覆盖。", True
     UI_SetValue ws, "AA4", "ERROR: " & msg
     Application.StatusBar = "wire2mbom  |  " & msg
@@ -455,9 +512,9 @@ Private Function UI_RunGeneration() As String
     Application.ScreenUpdating = mPrevScreen
     UI_Progress 100, "完成"
     W2M_Trace "UI success: progress100 done"
-    UI_Pill "待核对", "E8F4F4", "0F5C63"
+    UI_Pill "待核对", UI_C_SOFT, UI_C_PRIMARY
     W2M_Trace "UI success: pill done"
-    UI_ActionStatus "●  转换完成 · 待核对      输出 " & rowsCount & " 行  /  " & (warns + errs) & " 条校验提示", "E8F4F4", "0F5C63", True, False
+    UI_ActionStatus "●  转换完成 · 待核对      输出 " & rowsCount & " 行  /  " & (warns + errs) & " 条校验提示", UI_C_SOFT, UI_C_PRIMARY, True, False
     W2M_Trace "UI success: action status done"
     UI_ProjectDisplay rawProject, False
     W2M_Trace "UI success: project display done"

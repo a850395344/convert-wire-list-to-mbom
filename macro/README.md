@@ -59,6 +59,7 @@ python -X utf8 macro/tools/build_release.py
 - **EBOM 非 BDS 压接点**：`ebom.py` 的 `_is_press_point/_is_press_point_code` 与 `mEbom.bas` 的 `EB_IsPressPoint/EB_IsPressPointCode` 取消 BDS 前缀限制；孔位 R/L 或 BDS 等非 GB 点端可查 `terminal_by_point`，多点按 `&` 全量对齐、同值重复、缺侧 `-`；超声波焊无记录自然保持 `-`；GB 搭铁点不填处理方式。
 - **默认模板升级**：Python `loader.config_dir/ensure_user_config` 在旧用户目录自动补齐缺失的 `00_auto_wirelist.json`，默认模板始终优先 `auto_wirelist`（即使目录只有旧 f57a），显式 f57a 仍兼容；旧 `business_rules` 升级追加新别名且保留用户条目。
 - **VBA 细微同步**：`mReader.RD_NormLoose` 标点过滤包含 ASCII 95 `_`；`mExport` 的 `生成说明` 整页 `NumberFormat="@"`，计数等保持文本类型。未改 `mFileDialog.bas`、`mUI.bas`、`mCoding.bas`。
+- **控制台 UI 增强**（同日第二轮）：底部两行补作者信息（作者：Dream · 主页 `https://dream.learnpro.com.cn`）与仓库公开地址（Gitee `https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom`、GitHub `https://github.com/a850395344/convert-wire-list-to-mbom`），纯文本可直接复制，不插超链接避免安全提示；数据源卡与项目卡之间新增「下载点位表模板」按钮（Shape `btnDownloadPointsTpl` → `W2M_DownloadPointsTpl` → `PT_ExportTemplate`），生成与桌面 Python 软件 `core.points.write_template` 完全一致的三页签模板（压接线点位 / 搭铁线点位 / 填写说明），弹原生「另存为」对话框默认存到成品同目录、重名自动加序号；生成时 `UI_Progress` 在 E24:L24 画单元格条形进度条（7 列轨道，按百分比填充主色，100% 变成功色 `#10B981`），与 E25:L26 状态文字和状态栏同步；`mUI.bas` 颜色统一为模块常量（`UI_C_PRIMARY` 等 13 个），不再散布十六进制魔法数字。未改 `mFileDialog.bas` 原生对话框与选择框逻辑。
 
 回归测试（公开仓库只含合成数据）：`pytest tests -v` 31 passed；`run_tests.py` 23/23。旧 F57A 样例行数仍862/总组101/压接组68，普通线跨组复制件不再重复计入物料，聚合物理数量由旧848修正为821。新增 `test_press_bridge_nonbds.py`（普通过桥大组/配置拆分/传递/看板/聚合、SP/SC/SPAU同异值/缺侧/GB排除）及 `test_template_upgrade.py`。
 
