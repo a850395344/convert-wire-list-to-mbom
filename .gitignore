@@ -45,3 +45,7 @@ docs/demo/8320231FJ1_EBOM匹配报告.xlsx
 docs/demo/8320231FJ1_EBOM匹配报告_最终*.xlsx
 docs/demo/8320231FJ1_EBOM匹配报告_核对版*.xlsx
 docs/demo/8320231FJ1_EBOM填充_MBOM模板_交付版_1.xlsx
+
+# 表格宏成品与构建产物（不入公开库）
+*.xlsm
+!macro/**
