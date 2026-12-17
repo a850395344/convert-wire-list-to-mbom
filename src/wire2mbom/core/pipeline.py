@@ -27,12 +27,14 @@ NULL = "-"
 
 class Pipeline:
     def __init__(self, rules: dict | None = None, template: dict | None = None,
-                 kanban_lookup=None, points=None, ebom=None):
+                 kanban_lookup=None, points=None, ebom=None,
+                 kanban_starts: dict[str, str] | None = None):
         self.rules = rules or loader.load_rules()
         self.template = template or loader.load_template()
         self.kanban_lookup = kanban_lookup
         self.points = points
         self.ebom = ebom
+        self.kanban_starts = kanban_starts
 
     # ------------------------------------------------------------ 主入口
     def run(self, src_path: str | Path, out_path: str | Path | None = None,
@@ -55,7 +57,7 @@ class Pipeline:
             reader = WireListReader(self.template, self.rules)
             meta, variants, records = reader.read(src_path, sheet=sheet, overrides=overrides)
             result.meta, result.variants = meta, variants
-            log.info("读取完成（Sheet=%s，表头第%s行）：%d 行线，%d 个变体",
+            log.info("读取完成（Sheet=%s，表头第%s行）：%d 行线，%d 个配置",
                      meta.get("_sheet_name", "-"), meta.get("_header_row", "-"),
                      len(records), len(variants))
 
@@ -73,9 +75,12 @@ class Pipeline:
             stats["suspects"] = suspects
 
             step(65, "生成看板号…")
-            coder = KanbanCoder(self.rules, meta, lookup=self.kanban_lookup, points=self.points)
+            coder = KanbanCoder(self.rules, meta, lookup=self.kanban_lookup,
+                                points=self.points, kanban_starts=self.kanban_starts)
             kanban_issues = coder.assign(rows)
             stats["kanban_placeholder"] = coder.placeholder_used
+            if self.kanban_starts:
+                stats["kanban_starts"] = dict(self.kanban_starts)
 
             step(75, "相同物料聚合…")
             result.aggregation = aggregate(rows, self.rules)

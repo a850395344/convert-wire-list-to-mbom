@@ -413,7 +413,7 @@ class WireListReader:
             count = int(v.get("count", 0))
             cols = list(range(start, min(start + count, len(header))))
             if count > 0 and len(cols) > 0 and not any(i in mapped_idx for i in cols):
-                names = [_norm_header(header[i]) or ("变体%d" % (k + 1)) for k, i in enumerate(cols)]
+                names = [_norm_header(header[i]) or ("配置%d" % (k + 1)) for k, i in enumerate(cols)]
                 return names, cols
 
         if grid is None:
@@ -710,14 +710,14 @@ class WireListReader:
 
         if ov.get("variant_cols"):
             variant_idx = [int(i) for i in ov["variant_cols"] if 0 <= int(i) < len(header)]
-            variants = [_norm_header(header[i]) or ("变体%d" % (k + 1)) for k, i in enumerate(variant_idx)]
+            variants = [_norm_header(header[i]) or ("配置%d" % (k + 1)) for k, i in enumerate(variant_idx)]
         else:
             variants, variant_idx = self._variant_cols(header, grid, header_idx, col)
         self.last_variants = list(variants)
 
         v_cfg = self.template.get("variants") or {}
         if not variants and v_cfg.get("require_variants"):
-            raise ReaderError("模板没有配置变体列（variants.start_col/count）")
+            raise ReaderError("模板未定义配置列（variants.start_col/count）")
 
         meta = self._extract_meta(grid, header_idx)
         meta["_sheet_index"] = str(sheet_idx)

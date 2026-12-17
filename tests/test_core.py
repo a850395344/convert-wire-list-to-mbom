@@ -321,7 +321,7 @@ def test_no_prefix_fallback():
 
 
 def test_group_kanban_consistency(parsed):
-    """同一分组键的看板2/3必须一致。"""
+    """同一分组键的看板3必须一致；无看板3的简单分组其看板2必须全组唯一且非空。"""
     from wire2mbom.core.transform import group_key
     rules_ = loader.load_rules()
     rows = parsed[3]
@@ -332,8 +332,10 @@ def test_group_kanban_consistency(parsed):
             continue
         g2.setdefault(k, set()).add(row["看板号2"])
         g3.setdefault(k, set()).add(row["看板号3"])
-    assert all(len(v) == 1 for v in g2.values())
     assert all(len(v) == 1 for v in g3.values())
+    for k, v3 in g3.items():
+        if v3 == {"-"}:
+            assert len(g2[k]) == 1 and next(iter(g2[k])) != "-", (k, g2[k])
 
 
 def test_deep_fill_defaults():
@@ -639,7 +641,255 @@ def test_complex_press_bridge_merges_ground_side():
     assert not dropouts, "BDS228 侧有行没并进 G03：%s" % dropouts
     assert {"GB03AC", "GB03AD"} <= {str(r.get("图纸号")) for r in bds228_rows}
 
-    # 基线：改动分组逻辑时此四处需一并复核并有意更新
+    # 基线：改动分组逻辑时此四处需一并复核并有意更新（TB01DA/TB01DB 压接并入 MC231 后由 129 -> 127）
     assert len(records) == 854
     assert len(rows) == 986
-    assert stats["总组数"] == 129
+    assert stats["总组数"] == 127
+
+
+def test_shield_mc_press_merge_and_config_split(tmp_path):
+    """屏蔽线MC*** 与屏蔽层引线按压接点连通合并：保留各自原分类名、同组同看板，配置不同时按配置拆组。"""
+    from openpyxl import Workbook
+    from wire2mbom.core.coding import KanbanCoder
+    from wire2mbom.core.pipeline import Pipeline
+
+    src = tmp_path / "shield_mc_merge.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append([
+        "图纸号", "基线号", "回路号", "绞合线", "线径", "颜色", "线种",
+        "供应商零件号", "备注",
+        "左标号", "左孔位", "左端子", "左防水栓",
+        "右标号", "右孔位", "右端子", "右防水栓",
+        "净长度", "配置", "C1", "C2",
+    ])
+    rows_in = [
+        # 备注含“屏蔽”+ 绞合线=MC002 -> 屏蔽线MC002，与两根引线共组；C1/C2 均有
+        ["D1", "AU103B", "AU103B", "MC002", "0.5", "B", "FLRY-A", "", "单芯屏蔽线，黑线为屏蔽网",
+         "C1", "1", "T1", "", "C2", "1", "T2", "", "300", "ALL", "X", "X"],
+        ["D1", "AU102A", "AU102A", "MC002", "0.5", "B", "FLRY-A", "", "单芯屏蔽线屏蔽网",
+         "SPAU102B", "R", "", "", "SPAU102C", "L", "", "", "280", "ALL", "X", "X"],
+        ["D1", "AU102B", "AU102B", "", "0.35", "B", "FLRY-A", "", "屏蔽层引线",
+         "C1", "2", "T3", "", "SPAU102B", "L", "", "", "120", "ALL", "X", "X"],
+        # 通过过桥压接线二跳连通到 SPAU102C -> SPAU999
+        ["D1", "AU102BR", "AU102BR", "", "0.35", "B", "FLRY-A", "", "普通短线",
+         "SPAU102C", "R", "", "", "SPAU999", "L", "", "", "90", "ALL", "X", "X"],
+        # 仅 C2 选装的压接引线挂在 SPAU999
+        ["D1", "AU102C", "AU102C", "", "0.35", "B", "FLRY-A", "", "屏蔽层引线",
+         "SPAU999", "R", "", "", "C2", "2", "T4", "", "110", "C2", "", "X"],
+    ]
+    for r in rows_in:
+        ws.append(r)
+    wb.save(src)
+
+    rules_ = loader.load_rules()
+    tpl_ = loader.load_template("auto_wirelist")
+    res = Pipeline(rules=rules_, template=tpl_).run(src)
+    assert res.ok
+    KanbanCoder(rules_, res.meta).assign(res.rows)
+
+    # 1. 原分类名必须保留
+    by_circ = {}
+    for r in res.rows:
+        by_circ.setdefault(r["图纸号"], []).append(r)
+    assert by_circ["AU103B"][0]["材料名称"] == "屏蔽线MC002"
+    assert by_circ["AU102A"][0]["材料名称"] == "屏蔽线MC002"
+    assert by_circ["AU102B"][0]["材料名称"] == "屏蔽线"
+    assert by_circ["AU102BR"][0]["材料名称"] == "压接线"
+    assert by_circ["AU102C"][0]["材料名称"] == "屏蔽线"
+
+    # 2. C1 与 C2 因 AU102C 存在配置差异而拆为 2 组（每组共享各自同组看板号2）
+    c1_rows = [r for r in res.rows if r["_variants"][0] == "X"]
+    c2_rows = [r for r in res.rows if r["_variants"][1] == "X"]
+    assert {r["图纸号"] for r in c1_rows} == {"AU103B", "AU102A", "AU102B", "AU102BR"}
+    assert {r["图纸号"] for r in c2_rows} == {"AU103B", "AU102A", "AU102B", "AU102BR", "AU102C"}
+    assert len({r["看板号2"] for r in c1_rows}) == 1
+    assert len({r["看板号2"] for r in c2_rows}) == 1
+    assert c1_rows[0]["看板号2"] != c2_rows[0]["看板号2"]
+
+    # 3. 物理线复制进 C2 时仅首次计入汇总（_dup=False 数量 == 5）
+    assert sum(1 for r in res.rows if not r.get("_dup")) == 5
+
+def test_kanban_rules_v107(tmp_path):
+    """全面验证 v1.0.7 分级看板与合压规则：
+    - 纯单线仅 W1；合压单线保留真实端子（不写 siehe）且共用 W2；
+    - 纯双绞线 W1+W2；单焊点大线径(6.0)压接线仍仅 W1+W2（与线径无关）；
+    - 过桥多焊点压接线：单焊点侧各自 W2、过桥线 W2="-"、整组 W3；
+    - 双绞压接线：同 TW 组合跨配置组严格复用同一 W2 与 W1，各配置组各自 W3；
+    - 搭铁单线 / 纯并头搭铁线 W1+W2；压接搭铁线（先压接后搭铁）单焊点侧 W2 + 整组 W3；
+    - 铝线 / 屏蔽线 / 天线 W1+W2、W3="-"。
+    """
+    import openpyxl
+    from wire2mbom.core.points import PointsTable
+
+    src = tmp_path / "kanban_v107.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append(["项目", "TEST_KB", "版本", "V1", "日期", "2026.12.17"])
+    ws.append([
+        "回路号", "线径", "颜色", "线种", "绞合线", "备注",
+        "左标号", "左孔位", "左端子", "左防水栓",
+        "右标号", "右孔位", "右端子", "右防水栓",
+        "净长度", "配置", "C1", "C2",
+    ])
+    rows_in = [
+        # 1. 纯单线
+        ["S01", "0.5", "R", "FLRY-A", "", "", "H01", "1", "T01", "", "H02", "1", "T02", "", "500", "ALL", "X", "X"],
+        # 2. 同孔位合压单线（同护套 H03 + 孔位 2 + 端子 T03 + 同配置 ALL）
+        ["CR01", "0.5", "B", "FLRY-A", "", "", "H03", "2", "T03", "", "H04", "1", "T04", "", "400", "ALL", "X", "X"],
+        ["CR02", "0.5", "B", "FLRY-A", "", "", "H03", "2", "T03", "", "H05", "1", "T05", "", "420", "ALL", "X", "X"],
+        # 3. 纯双绞线
+        ["TP01", "0.35", "W", "FLRY-A", "TW010", "", "H10", "1", "T10", "", "H11", "1", "T11", "", "600", "ALL", "X", "X"],
+        ["TP02", "0.35", "G", "FLRY-A", "TW010", "", "H10", "2", "T10", "", "H11", "2", "T11", "", "600", "ALL", "X", "X"],
+        # 4. 单焊点大线径(6.0)普通压接线（与线径无关 -> 仍为 W1+W2，无 W3）
+        ["PW01", "6.0", "R", "FLRY-B", "", "", "SP010", "L", "", "", "H20", "1", "T20", "", "300", "ALL", "X", "X"],
+        ["PW02", "6.0", "R", "FLRY-B", "", "", "SP010", "R", "", "", "H21", "1", "T21", "", "350", "ALL", "X", "X"],
+        # 5. 过桥多焊点压接线：SP020 侧 (BR_A1, BR_A2) + 过桥 BR_MID + SP021 侧 (BR_B1, BR_B2)
+        ["BR_A1", "0.5", "Y", "FLRY-A", "", "", "SP020", "L", "", "", "H30", "1", "T30", "", "200", "ALL", "X", "X"],
+        ["BR_A2", "0.5", "Y", "FLRY-A", "", "", "SP020", "R", "", "", "H31", "1", "T31", "", "210", "ALL", "X", "X"],
+        ["BR_MID", "0.5", "Y", "FLRY-A", "", "", "SP020", "R", "", "", "SP021", "L", "", "", "150", "ALL", "X", "X"],
+        ["BR_B1", "0.5", "Y", "FLRY-A", "", "", "SP021", "L", "", "", "H32", "1", "T32", "", "220", "ALL", "X", "X"],
+        ["BR_B2", "0.5", "Y", "FLRY-A", "", "", "SP021", "R", "", "", "H33", "1", "T33", "", "230", "ALL", "X", "X"],
+        # 6. 双绞压接线（跨 C1/C2 拆 2 个配置组，TW035 在两组均完整存在 -> 必须复用同一 W2！）
+        ["TW_A1", "0.35", "W", "FLRY-A", "TW035", "", "SP030", "L", "", "", "H40", "1", "T40", "", "500", "ALL", "X", "X"],
+        ["TW_A2", "0.35", "B", "FLRY-A", "TW035", "", "SP031", "L", "", "", "H40", "2", "T40", "", "500", "ALL", "X", "X"],
+        ["TW_B1", "0.35", "W", "FLRY-A", "TW036", "", "SP030", "R", "", "", "H41", "1", "T41", "", "520", "ALL", "X", "X"],
+        ["TW_B2", "0.35", "B", "FLRY-A", "TW036", "", "SP031", "R", "", "", "H41", "2", "T41", "", "520", "ALL", "X", "X"],
+        ["TW_C1", "0.35", "W", "FLRY-A", "TW037", "", "SP030", "R", "", "", "H42", "1", "T42", "", "530", "C2", "", "X"],
+        ["TW_C2", "0.35", "B", "FLRY-A", "TW037", "", "SP031", "R", "", "", "H42", "2", "T42", "", "530", "C2", "", "X"],
+        # 7. 搭铁单线 (GB01)
+        ["GD01", "1.0", "B", "FLRY-A", "", "", "GB01", "1", "", "", "H50", "1", "T50", "", "300", "ALL", "X", "X"],
+        # 8. 纯并头搭铁线 (GB02，2 根无焊点)
+        ["GM01", "1.0", "B", "FLRY-A", "", "", "GB02", "1", "", "", "H51", "1", "T51", "", "310", "ALL", "X", "X"],
+        ["GM02", "1.0", "B", "FLRY-A", "", "", "GB02", "1", "", "", "H52", "1", "T52", "", "320", "ALL", "X", "X"],
+        # 9. 压接搭铁线 (GB03 + SP040：先压接点 SP040，最后再搭铁 GB03)
+        ["GW01", "1.0", "B", "FLRY-A", "", "", "GB03", "1", "", "", "SP040", "L", "", "", "250", "ALL", "X", "X"],
+        ["GW02", "0.5", "B", "FLRY-A", "", "", "SP040", "R", "", "", "H53", "1", "T53", "", "260", "ALL", "X", "X"],
+        ["GW03", "0.5", "B", "FLRY-A", "", "", "SP040", "R", "", "", "H54", "1", "T54", "", "270", "ALL", "X", "X"],
+        # 10. 铝线 (10mm2) 与屏蔽线 (MC099)
+        ["AL01", "10", "R", "FLALRY-B", "", "", "H60", "1", "T60", "", "H61", "1", "T61", "", "800", "ALL", "X", "X"],
+        ["SH01", "0.35", "W", "FLRY-A", "MC099", "屏蔽线", "H62", "1", "T62", "", "H63", "1", "T63", "", "700", "ALL", "X", "X"],
+        ["SH02", "0.35", "B", "FLRY-A", "MC099", "屏蔽线", "H62", "2", "T62", "", "H63", "2", "T63", "", "700", "ALL", "X", "X"],
+    ]
+    for r in rows_in:
+        ws.append(r)
+    wb.save(src)
+
+    pts = PointsTable(ground={"GB01": {}, "GB02": {}, "GB03": {}})
+    res = Pipeline(template=loader.load_template("auto_wirelist"), points=pts).run(src)
+    assert res.ok
+    by_c = {}
+    for r in res.rows:
+        by_c.setdefault(r["图纸号"], []).append(r)
+
+    # 所有行 W4 == "-"，同回路号 W1 严格一致
+    assert all(r["看板号4"] == "-" for r in res.rows)
+    for c, rs in by_c.items():
+        assert len({r["看板号1"] for r in rs}) == 1 and str(rs[0]["看板号1"]).startswith("W1")
+
+    # 1. 纯单线仅 W1
+    assert by_c["S01"][0]["看板号2"] == "-" and by_c["S01"][0]["看板号3"] == "-"
+
+    # 2. 合压单线：不写 siehe，保留真实端子 T03，共用 W2，无 W3
+    assert by_c["CR01"][0]["端子1"] == "T03" and by_c["CR02"][0]["端子1"] == "T03"
+    assert not any("siehe" in str(r.get(k, "")).lower() for r in res.rows for k in ("端子1", "端子2", "端子1Jetty码", "端子2Jetty码"))
+    assert str(by_c["CR01"][0]["看板号2"]).startswith("W2")
+    assert by_c["CR01"][0]["看板号2"] == by_c["CR02"][0]["看板号2"]
+    assert by_c["CR01"][0]["看板号3"] == "-" and by_c["CR02"][0]["看板号3"] == "-"
+
+    # 3. 纯双绞线：共用 W2，无 W3
+    assert str(by_c["TP01"][0]["看板号2"]).startswith("W2")
+    assert by_c["TP01"][0]["看板号2"] == by_c["TP02"][0]["看板号2"]
+    assert by_c["TP01"][0]["看板号3"] == "-"
+
+    # 4. 单焊点 6.0mm2 压接线：与线径无关 -> W1+W2，无 W3
+    assert str(by_c["PW01"][0]["看板号2"]).startswith("W2")
+    assert by_c["PW01"][0]["看板号2"] == by_c["PW02"][0]["看板号2"]
+    assert by_c["PW01"][0]["看板号3"] == "-" and by_c["PW02"][0]["看板号3"] == "-"
+
+    # 5. 过桥多焊点压接线：两边单焊点各自 W2，过桥线 W2="-"，整组共用 W3
+    assert str(by_c["BR_A1"][0]["看板号2"]).startswith("W2")
+    assert by_c["BR_A1"][0]["看板号2"] == by_c["BR_A2"][0]["看板号2"]
+    assert str(by_c["BR_B1"][0]["看板号2"]).startswith("W2")
+    assert by_c["BR_B1"][0]["看板号2"] == by_c["BR_B2"][0]["看板号2"]
+    assert by_c["BR_A1"][0]["看板号2"] != by_c["BR_B1"][0]["看板号2"]
+    assert by_c["BR_MID"][0]["看板号2"] == "-"
+    br_w3 = {by_c[c][0]["看板号3"] for c in ("BR_A1", "BR_A2", "BR_MID", "BR_B1", "BR_B2")}
+    assert len(br_w3) == 1 and next(iter(br_w3)).startswith("W3")
+
+    # 6. 双绞压接线：跨 2 个配置组，TW035 严格复用同一 W2，两个配置组各自不同 W3
+    assert len(by_c["TW_A1"]) == 2 and len(by_c["TW_A2"]) == 2
+    tw35_w2 = {r["看板号2"] for r in by_c["TW_A1"] + by_c["TW_A2"]}
+    assert len(tw35_w2) == 1 and next(iter(tw35_w2)).startswith("W2")
+    tw36_w2 = {r["看板号2"] for r in by_c["TW_B1"] + by_c["TW_B2"]}
+    assert len(tw36_w2) == 1 and next(iter(tw36_w2)).startswith("W2")
+    assert tw35_w2 != tw36_w2
+    tw35_w3 = {r["看板号3"] for r in by_c["TW_A1"]}
+    assert len(tw35_w3) == 2 and all(x.startswith("W3") for x in tw35_w3)
+
+    # 7 & 8. 搭铁单线 & 纯并头搭铁线：W1+W2，无 W3
+    assert str(by_c["GD01"][0]["看板号2"]).startswith("W2") and by_c["GD01"][0]["看板号3"] == "-"
+    assert str(by_c["GM01"][0]["看板号2"]).startswith("W2")
+    assert by_c["GM01"][0]["看板号2"] == by_c["GM02"][0]["看板号2"]
+    assert by_c["GM01"][0]["看板号3"] == "-" and by_c["GM02"][0]["看板号3"] == "-"
+
+    # 9. 压接搭铁线：先压接点 SP040 (共用 W2)，最后搭铁 GB03 (整组 W3)
+    gw_w2 = {by_c[c][0]["看板号2"] for c in ("GW01", "GW02", "GW03")}
+    gw_w3 = {by_c[c][0]["看板号3"] for c in ("GW01", "GW02", "GW03")}
+    assert len(gw_w2) == 1 and next(iter(gw_w2)).startswith("W2")
+    assert len(gw_w3) == 1 and next(iter(gw_w3)).startswith("W3")
+
+    # 10. 铝线与屏蔽线：W1+W2，无 W3
+    assert str(by_c["AL01"][0]["看板号2"]).startswith("W2") and by_c["AL01"][0]["看板号3"] == "-"
+    assert str(by_c["SH01"][0]["看板号2"]).startswith("W2")
+    assert by_c["SH01"][0]["看板号2"] == by_c["SH02"][0]["看板号2"]
+    assert by_c["SH01"][0]["看板号3"] == "-" and by_c["SH02"][0]["看板号3"] == "-"
+
+def test_kanban_custom_starts_v108(tmp_path):
+    """验证首页员工手填完整 W1/W2/W3 初始看板递增、进位、超长数字不溢出与非法校验。"""
+    import openpyxl
+    from wire2mbom.core.coding import parse_kanban_start
+
+    # 非法输入校验
+    for lv, bad in [("1", ""), ("1", "W2T09Y1100001"), ("2", "W2ABC"), ("3", "12345")]:
+        with pytest.raises(ValueError):
+            parse_kanban_start(lv, bad)
+    assert parse_kanban_start("1", "  w1t09y1100001 ") == ("W1T09Y", "1100001")
+    assert parse_kanban_start("3", "W383250100001") == ("W3", "83250100001")
+
+    src = tmp_path / "kanban_starts_v108.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append(["项目", "T09Y1", "版本", "V1", "日期", "2026.12.17"])
+    ws.append(["回路号", "线径", "颜色", "线种", "绞合线", "备注",
+               "左标号", "左孔位", "左端子", "左防水栓",
+               "右标号", "右孔位", "右端子", "右防水栓",
+               "净长度", "配置", "C1", "C2"])
+    for r in [
+        ["S1", "0.5", "R", "FLRY-A", "", "", "H1", "1", "T1", "", "H2", "1", "T2", "", "300", "ALL", "X", "X"],
+        ["S2", "0.5", "B", "FLRY-A", "", "", "H3", "1", "T3", "", "H4", "1", "T4", "", "320", "ALL", "X", "X"],
+        ["P1", "0.5", "G", "FLRY-A", "", "", "SP1", "L", "", "", "H5", "1", "T5", "", "200", "ALL", "X", "X"],
+        ["P2", "0.5", "G", "FLRY-A", "", "", "SP1", "R", "", "", "H6", "1", "T6", "", "210", "ALL", "X", "X"],
+        ["P3", "0.5", "Y", "FLRY-A", "", "", "SP2", "L", "", "", "H7", "1", "T7", "", "220", "ALL", "X", "X"],
+        ["P4", "0.5", "Y", "FLRY-A", "", "", "SP2", "R", "", "", "H8", "1", "T8", "", "230", "ALL", "X", "X"],
+        ["TW1", "0.35", "W", "FLRY-A", "TW10", "", "SP3", "L", "", "", "H9", "1", "T9", "", "400", "ALL", "X", "X"],
+        ["TW2", "0.35", "B", "FLRY-A", "TW10", "", "SP4", "L", "", "", "H9", "2", "T9", "", "400", "ALL", "X", "X"],
+        ["TW3", "0.35", "W", "FLRY-A", "TW11", "", "SP3", "R", "", "", "H10", "1", "T10", "", "410", "C2", "", "X"],
+        ["TW4", "0.35", "B", "FLRY-A", "TW11", "", "SP4", "R", "", "", "H10", "2", "T10", "", "410", "C2", "", "X"],
+    ]:
+        ws.append(r)
+    wb.save(src)
+
+    starts = {"1": "W1T09Y1100001", "2": "W2T09Y1100099", "3": "W383250100001"}
+    res = Pipeline(template=loader.load_template("auto_wirelist"), kanban_starts=starts).run(src)
+    assert res.ok
+    assert not any(i.code == "KANBAN_PLACEHOLDER" for i in res.issues)
+    w1_seq = list(dict.fromkeys(r["看板号1"] for r in res.rows))
+    w2_seq = list(dict.fromkeys(r["看板号2"] for r in res.rows if r["看板号2"] != "-"))
+    w3_seq = list(dict.fromkeys(r["看板号3"] for r in res.rows if r["看板号3"] != "-"))
+    assert w1_seq[0] == "W1T09Y1100001" and w1_seq[1] == "W1T09Y1100002"
+    assert w2_seq[0] == "W2T09Y1100099" and w2_seq[1] == "W2T09Y1100100"
+    assert w3_seq == ["W383250100001", "W383250100002"]

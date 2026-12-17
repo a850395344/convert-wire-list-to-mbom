@@ -577,7 +577,7 @@ class MainWindow(QMainWindow):
                     break
                 x += w
                 last = i
-            self.lbl_colrange.setText("43 列 MBOM + %d 变体 · 当前第 1–%d 列"
+            self.lbl_colrange.setText("43 列 MBOM + %d 配置 · 当前第 1–%d 列"
                                       % (variants, last + 1))
         except Exception:
             pass

@@ -3,8 +3,8 @@
 
 算法（与已人工确认的 V1.1 口径一致）：
   1. 材料名称按 business_rules.material_rules 归类；
-  2. 焊点类（压接线/双绞压接线/屏蔽层引线）先按焊点成块，块内按「配置组 = 变体组合」拆开；
-     通用线（全变体）复制到每个配置组；覆盖不到的变体立剩余变体组；
+  2. 焊点类（压接线/双绞压接线/屏蔽层引线）先按焊点成块，块内按「配置组 = 配置组合」拆开；
+     通用线（全配置）复制到每个配置组；覆盖不到的配置立剩余配置组；
   3. 过桥线（焊点代号含 &）单独成组，排在首焊点各组之后；
   4. 双绞线/单线连续段；屏蔽线按 MC；天线按备注总成；气囊/铝线按客户号；
   5. 组内按「配置」列排序（ALL 优先、同配置相邻），组间空行由导出器处理。
@@ -76,7 +76,7 @@ def weld_of(rec: WireRecord, rules: dict, points=None) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- 配置组展开
 def _expand_weld(rs: list[dict], rules: dict) -> list[dict]:
-    """一个焊点：按配置组展开，通用线复制到每组，超集线立剩余变体组。"""
+    """一个焊点：按配置组展开，通用线复制到每组，超集线立剩余配置组。"""
     n = len(rs[0]["_pat"])
     FULL, ZERO = "1" * n, "0" * n
     zero_rows = [r for r in rs if not r["_pat"] or r["_pat"] == ZERO]
@@ -158,10 +158,8 @@ def expand_weld_rows(rows: list[dict], rules: dict) -> list[dict]:
     others, weld_rows = [], []
     for r in rows:
         cat = category(r["材料名称"], rules)
-        # 普通压接线（含两端 R/L 的过桥线）不在这里预先按单个焊点展开。
-        # 统一交给 apply_config_grouping 按共享压接点并查集连通成大组，再按配置回路号集合拆组。
-        # 双绞压接线/屏蔽层引线继续沿用原有展开逻辑。
-        if cat == "压接线":
+        # 普通压接线与带屏蔽 MC 的压接/引线组统一交给 apply_config_grouping 按压接点连通与配置拆组。
+        if cat == "压接线" or r.get("_shield_mc"):
             others.append(r)
         else:
             (weld_rows if cat in weld_cats else others).append(r)
@@ -210,45 +208,63 @@ def _dup_key(row: dict) -> tuple:
 
 # ---------------------------------------------------------------- 组键
 def _shield_press_map(records, rules: dict, points=None) -> dict[str, str]:
-    """屏蔽层引线连到的压接点 -> 屏蔽 MC。
-
-    屏蔽层引线像一座桥：它自己的焊点 BDS010&BDS012 两端，
-    对应的压接线也应并入同一个屏蔽组，而不是各按焊点单独成组。
-    """
-    out: dict[str, str] = {}
+    """屏蔽线 / 屏蔽层引线连到的压接点 -> 屏蔽 MC（支持压接点连通传递）。"""
+    skip_cats = {"双绞压接线", "天线", "气囊总成", "铝线"}
+    ground_codes = {str(x).upper() for x in getattr(points, "ground_codes", ()) or ()}
+    point_mc: dict[str, str] = {}
+    adj: dict[str, set[str]] = collections.defaultdict(set)
+    q: collections.deque[str] = collections.deque()
     for rec in records:
+        if rec.pattern and set(rec.pattern) == {"0"}:
+            continue
         f = rec.fields
         mat = classify_material(f, rules, rec.left_weld or rec.right_weld)
-        if category(mat, rules) != "屏蔽层引线":
+        cat = category(mat, rules)
+        if cat in skip_cats:
             continue
-        mc = str(f.get("绞合线") or "").strip()
-        if not mc:
-            continue
+        tw = str(f.get("绞合线") or "").strip()
         code, _d = weld_of(rec, rules, points)
-        if code in ("", NULL):
+        pts = [
+            part.strip().upper()
+            for part in str(code).split("&")
+            if part.strip() and part.strip() not in (NULL, "")
+            and part.strip().upper() not in ground_codes
+        ]
+        if not pts:
             continue
-        for part in str(code).split("&"):
-            part = part.strip().upper()
-            if part and part not in (NULL, ""):
-                out.setdefault(part, mc)
-    return out
+        if cat in ("屏蔽线", "屏蔽层引线") and tw:
+            for p in pts:
+                if p not in point_mc:
+                    point_mc[p] = tw
+                    q.append(p)
+        elif len(pts) >= 2:
+            for i, p in enumerate(pts):
+                for j, p2 in enumerate(pts):
+                    if i != j:
+                        adj[p].add(p2)
+    while q:
+        p = q.popleft()
+        mc = point_mc[p]
+        for nxt in adj.get(p, ()):
+            if nxt not in point_mc:
+                point_mc[nxt] = mc
+                q.append(nxt)
+    return point_mc
 
 
 def group_key(row: dict, rules: dict) -> tuple | None:
-    """组键：优先用双绞/过桥预分组结果。"""
+    """组键：优先用双绞/屏蔽/过桥预分组结果。"""
     override = row.get("_grp_key")
     if override is not None:
         return override
     cat = category(row["材料名称"], rules)
+    # 屏蔽线/屏蔽层引线及通过压接点并入的压接线：统一按 MC 归组，同时保留各自原材料名称
+    if row.get("_shield_mc"):
+        return ("屏蔽层引线", str(row["_shield_mc"]))
     if cat not in grouped_categories(rules):
         return None
-    # 屏蔽层引线连到的压接点：连同该压接点上的压接线一起并入屏蔽组
-    if cat not in ("屏蔽线", "屏蔽层引线") and row.get("_shield_mc"):
-        return ("屏蔽层引线", str(row["_shield_mc"]))
-    # 屏蔽线/屏蔽层引线先按 MC 强制归组：屏蔽层过桥线也必须和同 MC 的屏蔽线合并，
-    # 不能因为焊点代号含 & 就单独成组。
     if cat in ("屏蔽线", "屏蔽层引线"):
-        return (cat, row.get("_shield_mc") or row.get("_tw") or row.get("备注") or NULL)
+        return ("屏蔽层引线", row.get("_tw") or row.get("备注") or NULL)
     w = str(row.get("焊点代号", "") or "")
     if cat in weld_categories(rules) and w not in ("", NULL):
         if row.get("_bridge"):
@@ -350,9 +366,15 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
             continue
         twin_press[cid].update(_row_press_codes(r))
 
+    # 屏蔽按压接点合并与配置拆组：统一走配置集拆分（一般各配置全同为 1 组）
+    shield_rows = [r for r in non_twin if r.get("_shield_mc")]
+    shield_ids = {id(r) for r in shield_rows}
+
     # 普通压接线：按共享压接点（含 A&B 两端）并查集连通。每个元件保留原始出现顺序。
     ordinary_rows = [r for r in non_twin
-                     if category(r["材料名称"], rules) == "压接线" and _row_press_codes(r)]
+                     if id(r) not in shield_ids
+                     and category(r["材料名称"], rules) == "压接线"
+                     and _row_press_codes(r)]
     ordinary_ids = {id(r) for r in ordinary_rows}
     ordinary_order = {id(r): i for i, r in enumerate(ordinary_rows)}
     oparent = list(range(len(ordinary_rows)))
@@ -401,8 +423,8 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
 
     keep_non_twin: list[dict] = []
     for r in non_twin:
-        if id(r) in ordinary_ids:
-            continue  # 已归入双绞大组或稍后作为独立普通压接大组输出
+        if id(r) in ordinary_ids or id(r) in shield_ids:
+            continue  # 已归入双绞/屏蔽/普通压接大组输出
         codes = _row_press_codes(r)
         hit = None
         for cid, pset in twin_press.items():
@@ -469,58 +491,82 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                     nr["_dup"] = False
                 new_rows.append(nr)
 
-    # ---------------- 纯普通压接线大组：同双绞的“配置列回路号集合”拆组 ----------------
+    # ---------------- 屏蔽组 & 纯普通压接线大组：按「配置列回路号集合」拆组 ----------------
+    shield_new: list[dict] = []
+    seen_shield: set = set()
+    for uid, r in enumerate(shield_rows):
+        r["_row_uid"] = uid
+    shield_by_mc: dict[str, list[dict]] = collections.defaultdict(list)
+    for r in shield_rows:
+        shield_by_mc[str(r["_shield_mc"])].append(r)
+    for mc_id, comp_rows in shield_by_mc.items():
+        shield_new.extend(_emit_component_by_configs(
+            comp_rows, variants, "屏蔽层引线", mc_id, mc_id, seen_shield, single_two_tuple=True
+        ))
+
     ordinary_new: list[dict] = []
-    seen_ord: set[int] = set()
+    seen_ord: set = set()
     for uid, r in enumerate(r for comp_rows in pure_ordinary for r in comp_rows):
         r["_row_uid"] = uid
     for cid, comp_rows in enumerate(pure_ordinary, 1):
-        if not variants:
-            for r in comp_rows:
-                nr = dict(r)
-                nr["_grp_key"] = ("压接线", cid, ())
-                nr["_grp_tw"] = ""
-                nr["_configs"] = ()
-                nr["_variants"] = []
-                key = _dup_key(nr)
-                if key in seen_ord:
-                    nr["_dup"] = True
-                else:
-                    seen_ord.add(key)
-                    nr["_dup"] = False
-                ordinary_new.append(nr)
-            continue
-        sets: dict[int, set[str]] = {}
+        ordinary_new.extend(_emit_component_by_configs(
+            comp_rows, variants, "压接线", cid, "", seen_ord, single_two_tuple=False
+        ))
+    return non_twin + new_rows + shield_new + ordinary_new
+
+
+def _emit_component_by_configs(
+    comp_rows: list[dict],
+    variants: list[str],
+    grp_cat: str,
+    grp_id,
+    grp_tw: str,
+    seen_keys: set,
+    single_two_tuple: bool = False,
+) -> list[dict]:
+    out_rows: list[dict] = []
+    if not variants:
+        gkey = (grp_cat, grp_id) if single_two_tuple else (grp_cat, grp_id, ())
+        for r in comp_rows:
+            nr = dict(r)
+            nr["_grp_key"] = gkey
+            nr["_grp_tw"] = grp_tw
+            nr["_configs"] = ()
+            nr["_variants"] = []
+            key = _dup_key(nr)
+            nr["_dup"] = key in seen_keys
+            seen_keys.add(key)
+            out_rows.append(nr)
+        return out_rows
+    sets: dict[int, set[str]] = {}
+    for r in comp_rows:
+        pat = str(r.get("_pat") or "")
+        no = str(r.get("图纸号") or "")
+        for j, ch in enumerate(pat):
+            if ch == "1":
+                sets.setdefault(j, set()).add(no)
+    by_sig = collections.defaultdict(list)
+    for j, s in sets.items():
+        by_sig[frozenset(s)].append(j)
+    groups = [(tuple(sorted(js)), sig) for sig, js in by_sig.items()]
+    groups.sort(key=lambda x: x[0])
+    for cfg_idx, _sig in groups:
+        gkey = (grp_cat, grp_id) if (single_two_tuple and len(groups) == 1) else (grp_cat, grp_id, cfg_idx)
         for r in comp_rows:
             pat = str(r.get("_pat") or "")
-            no = str(r.get("图纸号") or "")
-            for j, ch in enumerate(pat):
-                if ch == "1":
-                    sets.setdefault(j, set()).add(no)
-        by_sig = collections.defaultdict(list)
-        for j, s in sets.items():
-            by_sig[frozenset(s)].append(j)
-        groups = [(tuple(sorted(js)), sig) for sig, js in by_sig.items()]
-        groups.sort(key=lambda x: x[0])
-        for cfg_idx, _sig in groups:
-            for r in comp_rows:
-                pat = str(r.get("_pat") or "")
-                active = [j for j in cfg_idx if j < len(pat) and pat[j] == "1"]
-                if not active:
-                    continue
-                nr = dict(r)
-                nr["_grp_key"] = ("压接线", cid, cfg_idx)
-                nr["_grp_tw"] = ""
-                nr["_configs"] = cfg_idx
-                nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
-                key = _dup_key(nr)
-                if key in seen_ord:
-                    nr["_dup"] = True
-                else:
-                    seen_ord.add(key)
-                    nr["_dup"] = False
-                ordinary_new.append(nr)
-    return non_twin + new_rows + ordinary_new
+            active = [j for j in cfg_idx if j < len(pat) and pat[j] == "1"]
+            if not active:
+                continue
+            nr = dict(r)
+            nr["_grp_key"] = gkey
+            nr["_grp_tw"] = grp_tw
+            nr["_configs"] = cfg_idx
+            nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
+            key = _dup_key(nr)
+            nr["_dup"] = key in seen_keys
+            seen_keys.add(key)
+            out_rows.append(nr)
+    return out_rows
 
 
 def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
@@ -539,8 +585,8 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
             return (order.get(gcat, order.get(cat0, 99)), "", _tw_sort_key(gtw), g,
                     _tw_sort_key(rtw), str(r.get("材料名称") or ""),
                     str(r.get("焊点代号") or ""), r["_src"])
-        # 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
-        if r.get("_shield_mc") or cat0 == "屏蔽层引线":
+        # 屏蔽线 / 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
+        if r.get("_shield_mc") or cat0 in ("屏蔽层引线", "屏蔽线"):
             g = group_key(r, rules)
             return (order.get("屏蔽层引线", 99), 0, g, str(r.get("_src", "")))
         # 双绞线（没有焊点、两端连接器）：按绞合线名称自然排序，同 TW 连续
@@ -583,12 +629,16 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
         except ValueError:
             net_num = None
         weld, wdir = weld_of(rec, rules, points)
+        cat_mat = category(mat, rules)
         shield_mc = ""
-        for part in str(weld).split("&"):
-            part = part.strip().upper()
-            if part in shield_press:
-                shield_mc = shield_press[part]
-                break
+        if cat_mat in ("屏蔽线", "屏蔽层引线") and tw:
+            shield_mc = tw
+        elif cat_mat not in ("双绞压接线", "天线", "气囊总成", "铝线"):
+            for part in str(weld).split("&"):
+                part = part.strip().upper()
+                if part in shield_press:
+                    shield_mc = shield_press[part]
+                    break
 
         row = {
             "车型": meta.get("车型") or NULL,
@@ -638,8 +688,6 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
             "_right": rec.right_weld,
             "_variants": ["X" if ch == "1" else NULL for ch in rec.pattern],
         }
-        if shield_mc and category(mat, rules) not in ("屏蔽线", "屏蔽层引线"):
-            row["材料名称"] = "屏蔽层引线"
         out.append(row)
 
     out = expand_weld_rows(out, rules)
@@ -652,9 +700,10 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
 
 # ---------------------------------------------------------------- 合压端子
 def apply_crimp(rows: list[dict], rules: dict | None = None) -> tuple[dict, list[dict]]:
-    """合压端子：连接器端同 (护套,孔位,端子) 且配置相同 → 第一根写型号，其余 siehe。
+    """合压端子识别：连接器端同 (护套,孔位,端子) 且配置相同 → 保留原端子型号与 Jetty 码（不改写 siehe），
+    并标记 _crimp_key 供单线合压共用看板号2。
 
-    配置不同 → 可能是配置互斥替代线，列入「合压待确认」，不自动改写。
+    配置不同 → 可能是配置互斥替代线，列入「合压待确认」。
     """
     rules = rules or {}
     stats = {"端子1": 0, "端子2": 0}
@@ -668,30 +717,30 @@ def apply_crimp(rows: list[dict], rules: dict | None = None) -> tuple[dict, list
             if r[lab] in (NULL, "") or r[cav] in (NULL, "") or r[term] in (NULL, ""):
                 continue
             groups[(r[lab], r[cav], r[term])].append(r)
-        for key, rs in groups.items():
+        for key, raw_rs in groups.items():
             seen, uniq = set(), []
-            for r in rs:
+            for r in raw_rs:
                 if r["图纸号"] in seen:
                     continue
                 seen.add(r["图纸号"])
                 uniq.append(r)
-            rs = uniq
-            if len(rs) < 2:
+            if len(uniq) < 2:
                 continue
-            cfgs = {str(r.get("_cfg", "")).strip() for r in rs}
+            cfgs = {str(r.get("_cfg", "")).strip() for r in uniq}
             if len(cfgs) == 1:
-                first = rs[0]["图纸号"]
-                for r in rs[1:]:
-                    r[term] = "siehe %s" % first
-                    r[jt] = "siehe %s" % first
-                    stats["端子" + side] += 1
+                members_sig = ",".join(sorted(str(r.get("图纸号", "")) for r in uniq))
+                ckey = "CRIMP|%s|%s|%s|%s" % (key[0], key[1], key[2], members_sig)
+                for r in raw_rs:
+                    if not r.get("_crimp_key"):
+                        r["_crimp_key"] = ckey
+                stats["端子" + side] += len(uniq) - 1
             else:
                 suspects.append({
                     "侧": "端子" + side,
                     "护套": key[0], "孔位": key[1], "端子": key[2],
-                    "回路": "、".join(r["图纸号"] for r in rs),
-                    "配置": " | ".join(str(r.get("_cfg", "")) or "(空)" for r in rs),
-                    "行号": "、".join(str(r["_src"]) for r in rs),
+                    "回路": "、".join(r["图纸号"] for r in uniq),
+                    "配置": " | ".join(str(r.get("_cfg", "")) or "(空)" for r in uniq),
+                    "行号": "、".join(str(r["_src"]) for r in uniq),
                 })
     return stats, suspects
 

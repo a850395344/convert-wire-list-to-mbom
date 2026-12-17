@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""EBOM 补全：从 EBOM 生产列补 MBOM 的端子、Jetty、雨塞、处理/绝缘工艺。
+"""EBOM 补全：从 EBOM 生产列补 MBOM 的导线客户号/Jetty、端子、雨塞、处理/绝缘工艺。
 
 EBOM 模板约定：
-- 只读取 A..W 列（列号 1..23），W 列之后（配置列等）全部忽略；
-- 表头行自动在前 10 行内查找；
+- 支持 A 型（横向配置矩阵，含「配置」及右侧配置列）与 B 型（纵向模块堆叠）两种格式；
+- 表头行自动在前 15 行内查找（兼容中英文双语表头及纯中文表头）；
 - 只使用「生产」列：Jetty No.(生产) / SPN(生产) / Supplier(生产)；
-- 压接钉（BDS）端子 → 处理方式/处理方式Jetty码；
+- 电线 / 屏蔽线 / 总成 → 补 客户号（若原空）与 客户号Jetty码；
+- 压接钉 / 非搭铁压接点端子 → 处理方式 / 处理方式Jetty码；
 - 搭铁端不填处理方式；搭铁端子仍可补；
-- 胶带/收缩管 → 绝缘方式/绝缘方式Jetty码；
+- 胶带 / 收缩管 → 绝缘方式 / 绝缘方式Jetty码；
 - 找不到不猜，记录到 stats。
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from openpyxl import load_workbook
 from .rules import is_rl
 
 NULL = "-"
-MAX_COL = 23  # Excel W 列
+MAX_COL = 23  # 兼容旧约定：生产字段位于前 23 列内；A/B 型检测向右扫描全表头
 
 
 class EbomError(Exception):
@@ -43,22 +44,52 @@ def _pick(row: dict, *names: str) -> str:
     return ""
 
 
+def _split_circuits(raw: str) -> list[str]:
+    parts = [p.strip() for p in re.split(r"[/,，、;；]+", _text(raw)) if p.strip()]
+    return parts
+
+
 @dataclass
 class EbomMaps:
     path: str = ""
+    sheet_name: str = ""
+    format_type: str = "B"
     rows: int = 0
     terminal_by_point: dict[str, dict] = field(default_factory=dict)
     terminal_by_pair: dict[tuple[str, str], dict] = field(default_factory=dict)
     seal_by_pair: dict[tuple[str, str], dict] = field(default_factory=dict)
     process_by_point: dict[str, dict] = field(default_factory=dict)
+    wire_by_circuit: dict[str, dict] = field(default_factory=dict)
+    wire_by_spn: dict[str, dict] = field(default_factory=dict)
+    wire_by_mc: dict[str, dict] = field(default_factory=dict)
 
     def summary(self) -> str:
-        return "EBOM %d 行 · 端子点 %d · 防水塞 %d · 工艺点 %d" % (
-            self.rows, len(self.terminal_by_point), len(self.seal_by_pair),
+        return "EBOM(%s型) %d 行 · 导线 %d · 端子点 %d · 防水塞 %d · 工艺点 %d" % (
+            self.format_type, self.rows, len(self.wire_by_circuit),
+            len(self.terminal_by_point), len(self.seal_by_pair),
             len(self.process_by_point))
 
 
-def load_ebom(path: str | Path) -> EbomMaps:
+def _signal_value(v) -> bool:
+    if v is None or isinstance(v, bool):
+        return False
+    if isinstance(v, (int, float)):
+        return float(v) > 0.0
+    s = _text(v).upper()
+    return s in ("X", "√", "✓", "Y", "是", "●")
+
+
+def _find_col(header: list[str], *needles: str, rightmost: bool = False) -> int:
+    hit = -1
+    for i, name in enumerate(header):
+        if all(n in name for n in needles):
+            hit = i
+            if not rightmost:
+                return hit
+    return hit
+
+
+def load_ebom(path: str | Path, sheet_name: str | None = None) -> EbomMaps:
     p = Path(path)
     if not p.exists():
         raise EbomError("EBOM 文件不存在：%s" % p)
@@ -69,66 +100,150 @@ def load_ebom(path: str | Path) -> EbomMaps:
     except Exception as e:
         raise EbomError("EBOM 打开失败：%s\n%s" % (p.name, e)) from e
     try:
-        ws = wb.worksheets[0]
-        # 只读 A..W；max_col 之后不进入内存映射
-        head_rows = list(ws.iter_rows(min_row=1, max_row=10, max_col=MAX_COL,
-                                      values_only=True))
+        if sheet_name and sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+        else:
+            ws = wb.worksheets[0]
+
+        head_rows = list(ws.iter_rows(min_row=1, max_row=15, values_only=True))
         header = None
-        for row in head_rows:
+        hdr_row_idx = 0
+        for idx, row in enumerate(head_rows, 1):
             vals = [_text(v) for v in row]
-            if any("材料名称" in v and "Part Name" in v for v in vals) and \
-               any("图纸号" in v and "Drawing ID" in v for v in vals):
+            has_part = any(("材料名称" in v or "Part Name" in v) for v in vals)
+            has_draw = any(("图纸号" in v or "Drawing ID" in v) for v in vals)
+            if has_part and has_draw:
                 header = vals
+                hdr_row_idx = idx
                 break
         if header is None:
             raise EbomError("EBOM 没找到表头：需要「材料名称/Part Name」「图纸号/Drawing ID」列，"
-                            "且表头在前 10 行内。")
+                            "且表头在前 15 行内。")
 
-        def col(*needles: str) -> int:
-            for i, name in enumerate(header):
-                if all(n in name for n in needles):
-                    return i
-            return -1
+        c_part = _find_col(header, "材料名称", "Part Name")
+        if c_part < 0:
+            c_part = _find_col(header, "材料名称")
+        if c_part < 0:
+            c_part = _find_col(header, "Part Name")
 
-        c_part = col("材料名称", "Part Name")
-        c_draw = col("图纸号", "Drawing ID")
-        c_jetty = col("捷翼号", "Jetty No.", "生产")
-        c_spn = col("厂家号", "SPN", "生产")
-        c_supplier = col("厂家", "Supplier", "生产")
+        c_draw = _find_col(header, "图纸号", "Drawing ID")
+        if c_draw < 0:
+            c_draw = _find_col(header, "图纸号")
+        if c_draw < 0:
+            c_draw = _find_col(header, "Drawing ID")
+
+        c_jetty = _find_col(header, "捷翼号", "生产", rightmost=True)
+        if c_jetty < 0:
+            c_jetty = _find_col(header, "Jetty", "生产", rightmost=True)
+        if c_jetty < 0:
+            c_jetty = _find_col(header, "捷翼号", rightmost=True)
+
+        c_spn = _find_col(header, "厂家号", "生产", rightmost=True)
+        if c_spn < 0:
+            c_spn = _find_col(header, "SPN", "生产", rightmost=True)
+        if c_spn < 0:
+            c_spn = _find_col(header, "厂家号", rightmost=True)
+
+        c_supplier = _find_col(header, "厂家", "生产", rightmost=True)
+        if c_supplier < 0:
+            c_supplier = _find_col(header, "Supplier", "生产", rightmost=True)
+        if c_supplier < 0:
+            c_supplier = _find_col(header, "厂家", rightmost=True)
+
+        c_cust = _find_col(header, "顾客号")
+        if c_cust < 0:
+            c_cust = _find_col(header, "Customer Part No")
+
+        c_spec = _find_col(header, "规格")
+        if c_spec < 0:
+            c_spec = _find_col(header, "Spec")
+
+        c_cfg = _find_col(header, "配置")
+
         if min(c_part, c_draw, c_jetty, c_spn) < 0:
             raise EbomError("EBOM 缺少生产列：需要「捷翼号/Jetty No.(生产)」「厂家号/SPN(生产）」"
                             "和「材料名称/Part Name」「图纸号/Drawing ID」。")
 
-        maps = EbomMaps(path=str(p))
-        for row in ws.iter_rows(min_row=1, max_col=MAX_COL, values_only=True):
+        maps = EbomMaps(path=str(p), sheet_name=ws.title)
+        fmt_a = False
+        wire_parts = {"电线", "导线", "WIRE", "屏蔽线", "SHIELD WIRE", "双绞线", "铝线", "总成", "ZC"}
+
+        for row_idx, row in enumerate(ws.iter_rows(min_row=hdr_row_idx + 1, values_only=True), hdr_row_idx + 1):
             if not any(v is not None and _text(v) for v in row):
                 continue
-            if _text(row[c_part]) == header[c_part] and _text(row[c_draw]) == header[c_draw]:
+
+            # A 型格式检测：配置列右侧有非空配置表头且数据含 X/√/正数字
+            if not fmt_a and c_cfg >= 0 and len(row) > c_cfg + 1:
+                for ci in range(c_cfg + 1, min(len(header), len(row))):
+                    if header[ci] and _signal_value(row[ci]):
+                        fmt_a = True
+                        break
+
+            def cell(ci: int) -> str:
+                return _text(row[ci]) if 0 <= ci < len(row) else ""
+
+            part = cell(c_part)
+            draw_raw = cell(c_draw)
+            if part == header[c_part] and draw_raw == header[c_draw]:
                 continue
-            draw = _norm(row[c_draw])
+
+            jetty = cell(c_jetty)
+            spn = cell(c_spn)
+            supplier = cell(c_supplier)
+            cust = cell(c_cust)
+            spec = cell(c_spec)
+            draw = _norm(draw_raw)
+            part_u = part.upper()
+
+            if part_u in wire_parts and (jetty or spn or cust):
+                maps.rows += 1
+                cust_val = cust if cust and cust not in ("-", "/") else spn
+                wrec = {
+                    "part": part,
+                    "draw": draw_raw,
+                    "jetty": jetty,
+                    "spn": spn,
+                    "cust": cust_val or spn,
+                    "spec": spec,
+                }
+                for tok in _split_circuits(draw_raw):
+                    kn = _norm(tok)
+                    if kn and kn != "-":
+                        maps.wire_by_circuit.setdefault(kn, wrec)
+                for code_val in (spn, cust):
+                    sn = _norm(code_val)
+                    if sn and sn not in ("-", "/"):
+                        maps.wire_by_spn.setdefault(sn, wrec)
+                if spec and ("屏蔽" in part or "SHIELD" in part_u):
+                    mn = _norm(spec)
+                    if mn and mn != "-":
+                        maps.wire_by_mc.setdefault(mn, wrec)
+                continue
+
             if not draw or draw == "-":
                 continue
             rec = {
-                "draw": _text(row[c_draw]),
-                "part": _text(row[c_part]),
-                "jetty": _text(row[c_jetty]),
-                "spn": _text(row[c_spn]),
-                "supplier": _text(row[c_supplier]),
+                "draw": draw_raw,
+                "part": part,
+                "jetty": jetty,
+                "spn": spn,
+                "supplier": supplier,
             }
             maps.rows += 1
-            if rec["part"] == "端子":
+            if part == "端子":
                 maps.terminal_by_point.setdefault(draw, rec)
-                maps.terminal_by_pair[(draw, _norm(rec["spn"]))] = rec
-                maps.terminal_by_pair[(draw, _norm(rec["jetty"]))] = rec
-            elif rec["part"] == "防水塞":
-                maps.seal_by_pair[(draw, _norm(rec["spn"]))] = rec
-            elif rec["part"] in ("收缩管", "胶带"):
+                maps.terminal_by_pair[(draw, _norm(spn))] = rec
+                maps.terminal_by_pair[(draw, _norm(jetty))] = rec
+            elif part == "防水塞":
+                maps.seal_by_pair[(draw, _norm(spn))] = rec
+            elif part in ("收缩管", "胶带"):
                 maps.process_by_point.setdefault(draw, {
-                    "part": rec["part"],
-                    "kind": "shrink" if rec["part"] == "收缩管" else "tape",
-                    "spn": rec["spn"],
-                    "jetty": rec["jetty"],
+                    "part": part,
+                    "kind": "shrink" if part == "收缩管" else "tape",
+                    "spn": spn,
+                    "jetty": jetty,
                 })
+        maps.format_type = "A" if fmt_a else "B"
         return maps
     finally:
         wb.close()
@@ -143,11 +258,7 @@ def _is_point_end(row: dict, side: str, rules: dict) -> bool:
 
 
 def _is_press_point(row: dict, side: str, rules: dict | None = None) -> bool:
-    """压接点端（EBOM 可补处理方式）：非搭铁的压接端，不再限定 BDS 前缀。
-
-    压接点包括孔位 R/L 的端点以及 BDS 压接钉；SP/SC/SPAU 等非 BDS 点位同样适用。
-    GB 开头的搭铁点不填处理方式。超声波焊接若 EBOM 无端子记录则自然保持 '-'。
-    """
+    """压接点端（EBOM 可补处理方式）：非搭铁的压接端，不再限定 BDS 前缀。"""
     point = _norm(row.get("护套" + side))
     if not point or point == "-" or point.startswith("GB"):
         return False
@@ -188,6 +299,9 @@ def _unique_terminal(maps: EbomMaps, term: str):
 
 def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
     stats = {
+        "客户号已填": 0,
+        "客户号Jetty已填": 0,
+        "客户号Jetty缺失": 0,
         "压接端端子已填": 0,
         "压接端端子缺失": 0,
         "连接器端子Jetty已填": 0,
@@ -204,6 +318,32 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
         "缺失雨塞": [],
     }
     for row in rows:
+        # 导线客户号与客户号Jetty码（按 回路号 -> 客户号 -> 屏蔽MC 匹配 EBOM 电线/屏蔽线/总成）
+        circ_key = _norm(row.get("图纸号"))
+        cust_val = _text(row.get("客户号"))
+        cust_key = _norm(cust_val)
+        mc_key = _norm(row.get("_shield_mc"))
+        w = (
+            maps.wire_by_circuit.get(circ_key)
+            or (maps.wire_by_spn.get(cust_key) if cust_key and cust_key != NULL else None)
+            or (maps.wire_by_mc.get(mc_key) if mc_key and mc_key != NULL else None)
+        )
+        if w:
+            if cust_val in ("", NULL):
+                fill_cust = w.get("cust") or w.get("spn") or ""
+                if fill_cust:
+                    row["客户号"] = fill_cust
+                    stats["客户号已填"] += 1
+            if _text(row.get("客户号Jetty码")) in ("", NULL):
+                if w.get("jetty"):
+                    row["客户号Jetty码"] = w["jetty"]
+                    stats["客户号Jetty已填"] += 1
+                else:
+                    stats["客户号Jetty缺失"] += 1
+        elif maps.wire_by_circuit or maps.wire_by_spn:
+            if _text(row.get("客户号Jetty码")) in ("", NULL):
+                stats["客户号Jetty缺失"] += 1
+
         # 端子 / 雨塞
         for side in ("1", "2"):
             point = _norm(row.get("护套" + side))
@@ -298,20 +438,10 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
 
         # 绝缘方式：胶带/收缩管的 SPN(生产) 和 Jetty No.(生产)
         if point_procs:
-            shrink = [p for p in point_procs if p[2]["kind"] == "shrink"]
-            _side, _point, p = shrink[0] if shrink else point_procs[0]
+            _side, _point, p = point_procs[0]
             row["绝缘方式"] = p["spn"] or NULL
             row["绝缘方式Jetty码"] = p["jetty"] or NULL
             stats["绝缘方式已填"] += 1
-            kinds = sorted({x[2]["kind"] for x in point_procs})
-            if len(kinds) > 1:
-                stats["工艺冲突"].append({
-                    "回路号": row.get("图纸号"),
-                    "源表行": row.get("_src"),
-                    "压接点": "、".join(x[1] for x in point_procs),
-                    "工艺": "、".join(kinds),
-                    "采用": p["kind"],
-                })
         elif any(_is_point_end(row, s, rules) for s in ("1", "2")):
             stats["绝缘方式缺失"] += 1
     return stats

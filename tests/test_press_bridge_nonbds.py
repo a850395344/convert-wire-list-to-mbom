@@ -82,16 +82,23 @@ def test_ordinary_press_bridge_joins_shared_point_groups():
     c2_copies = [r for r in bridges]
     assert sorted(bool(r.get("_dup")) for r in c2_copies) == [False, True]
     assert sum(b["数量"] for b in aggregate(rows, rules)) == 5
-    # 看板号2：大组内每个配置组共用一个编码，过桥线不再有独立编码；编码格式规则不变。
+    # 看板号2/3：多焊点过桥大组各配置组共用 W3，单焊点侧各自 W2，过桥线本身 W2="-"；独立单焊点 C4 仅 W2。
     coder = KanbanCoder(rules, meta)
     coder.assign(rows)
     import re
+    pat = re.compile(r"^W[1-3][0-9A-Za-z]{5}[0-9][0-9]{5}$")
     for row in rows:
-        assert str(row["看板号2"]).startswith("W2")
-        assert re.match(r"^W[1-3][0-9A-Za-z]{5}[0-9][0-9]{5}$", str(row["看板号2"]))
+        if row["焊点代号"] == "SPX100&SPX200":
+            assert row["看板号2"] == "-"
+            assert str(row["看板号3"]).startswith("W3") and pat.match(str(row["看板号3"]))
+        else:
+            assert str(row["看板号2"]).startswith("W2") and pat.match(str(row["看板号2"]))
     for key in expected_members:
-        assert len({r["看板号2"] for r in rows if group_key(r, rules) == key}) == 1
-    assert len({r["看板号2"] for r in bridges}) == 2
+        w3s = {r["看板号3"] for r in rows if group_key(r, rules) == key}
+        assert len(w3s) == 1 and next(iter(w3s)).startswith("W3")
+    assert len({r["看板号3"] for r in bridges}) == 2
+    c4_row = [r for r in rows if r["图纸号"] == "C4"][0]
+    assert str(c4_row["看板号2"]).startswith("W2") and c4_row["看板号3"] == "-"
 
 
 def _ebom_row(i: int, no: str, w1: str, c1: str, t1: str, w2: str, c2: str, t2: str,
