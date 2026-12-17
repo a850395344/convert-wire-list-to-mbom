@@ -97,7 +97,7 @@ def main() -> None:
         ws.column_dimensions[get_column_letter(idx)].hidden = True
     heights = {1: 6, 2: 16, 3: 38, 4: 2, 5: 24, 6: 4, 7: 18, 8: 18, 9: 18, 10: 5,
                11: 18, 12: 18, 13: 18, 14: 5, 15: 18, 16: 18, 17: 18, 18: 4,
-               19: 28, 20: 24, 21: 4, 22: 24, 23: 16, 24: 8, 25: 22, 26: 22, 27: 4,
+               19: 28, 20: 24, 21: 28, 22: 24, 23: 16, 24: 8, 25: 22, 26: 22, 27: 4,
                28: 10, 29: 24, 30: 4, 31: 18, 32: 18, 33: 18, 34: 4, 35: 6, 36: 18, 37: 14}
     # Row 19 also hosts the points-template download button (between the two cards).
     for r, h in heights.items():
