@@ -214,18 +214,99 @@ def main() -> None:
     ws_in = wb.create_sheet("粘贴线表")
     ws_in.sheet_view.showGridLines = True
     ws_in.sheet_properties.tabColor = INFO
-    put(ws_in, "A1", "↓ 把线表数据（含表头行）复制粘贴到 A2 以下的任意位置；识别支持中英文别名与双行表头",
+    put(ws_in, "A1:R1", "↓ 把线表数据（含表头行）复制粘贴到第 3 行（A3 下方）· 支持中英文别名与双行表头；示例行可删可改",
         font=Font(name=FONT, size=9, bold=True, color=SECOND), align=align("left", "center"))
     ws_in.row_dimensions[1].height = 20
-    ws_in.freeze_panes = "A2"
+    # 表头 + 示例行
+    wl_headers = ["回路号", "左标号", "左孔位", "左端子", "左防水栓", "右标号", "右孔位", "右端子", "右防水栓",
+                  "绞合线", "线径", "颜色", "线种", "净长度", "备注", "配置"]
+    wl_examples = [
+        ["CC001A", "Z201C5", "12", "TM-001", "左雨塞", "SP100", "R", "TM-002", "-", "", "0.5", "红", "FLRY-A", "300", "", "ALL"],
+        ["CC002A", "SP100", "R", "TM-002", "-", "SP200", "L", "TM-003", "右雨塞", "TW12", "0.5", "红", "FLRY-A", "250", "", "L2A"],
+    ]
+    for c, h in enumerate(wl_headers, 1):
+        cell = ws_in.cell(2, c, h)
+        cell.font = Font(name=FONT, size=9, bold=True, color=PRIMARY)
+        cell.fill = fill(SOFT)
+        cell.alignment = align("center", "center")
+        cell.number_format = "@"
+        ws_in.column_dimensions[get_column_letter(c)].width = 12
+    for ri, ex in enumerate(wl_examples, 3):
+        for c, v in enumerate(ex, 1):
+            cell = ws_in.cell(ri, c, v)
+            cell.number_format = "@"
+            cell.alignment = align("left", "center")
+    ws_in.freeze_panes = "A3"
+
     # ---- Paste EBOM sheet ----
     ws_eb = wb.create_sheet("粘贴EBOM")
     ws_eb.sheet_view.showGridLines = True
     ws_eb.sheet_properties.tabColor = DANGER
-    put(ws_eb, "A1", "↓ 把 EBOM 数据（含表头，前 23 列 A..W）复制粘贴到 A2 以下的任意位置",
+    put(ws_eb, "A1:N1", "↓ 把 EBOM 数据（含表头，前 23 列 A..W）复制粘贴到第 3 行（A3 下方）· 示例行可删可改",
         font=Font(name=FONT, size=9, bold=True, color=SECOND), align=align("left", "center"))
     ws_eb.row_dimensions[1].height = 20
-    ws_eb.freeze_panes = "A2"
+    # 表头 + 示例行（与桌面 Python EB_Load 一致的生产列）
+    eb_headers = ["材料名称", "图纸号", "捷翼号", "厂家号", "厂家"]
+    eb_examples = [
+        ["端子", "SP100", "1TM-00101", "TM-001001", "众志"],
+        ["防水塞", "Z201C5", "1TM-00202", "YS-002", "好帮手"],
+    ]
+    for c, h in enumerate(eb_headers, 1):
+        cell = ws_eb.cell(2, c, h)
+        cell.font = Font(name=FONT, size=9, bold=True, color=PRIMARY)
+        cell.fill = fill(SOFT)
+        cell.alignment = align("center", "center")
+        cell.number_format = "@"
+        ws_eb.column_dimensions[get_column_letter(c)].width = 16
+    for ri, ex in enumerate(eb_examples, 3):
+        for c, v in enumerate(ex, 1):
+            cell = ws_eb.cell(ri, c, v)
+            cell.number_format = "@"
+            cell.alignment = align("left", "center")
+    ws_eb.freeze_panes = "A3"
+
+    # ---- 版本日志（静态工作表，构建时从 CHANGELOG.md 生成，不走宏）----
+    ws_cl = wb.create_sheet("版本日志")
+    ws_cl.sheet_view.showGridLines = False
+    ws_cl.sheet_properties.tabColor = PRIMARY
+    ws_cl.column_dimensions["A"].width = 14
+    ws_cl.column_dimensions["B"].width = 14
+    ws_cl.column_dimensions["C"].width = 36
+    ws_cl.column_dimensions["D"].width = 100
+    put(ws_cl, "A1:D1", "wire2mbom 版本日志", font=Font(name=FONT, size=16, bold=True, color=PRIMARY),
+        align=align("left", "center"))
+    put(ws_cl, "A2:D2", "来源：CHANGELOG.md（成品同目录）· 实时更新：每次重新构建自动同步",
+        font=Font(name=FONT, size=8, color=WEAK), align=align("left", "center"))
+    ws_cl.row_dimensions[1].height = 26
+    ws_cl.row_dimensions[2].height = 14
+    changelog_file = Path(__file__).resolve().parent.parent.parent / "CHANGELOG.md"
+    if changelog_file.exists():
+        cl_lines = changelog_file.read_text(encoding="utf-8").splitlines()
+        for i, line in enumerate(cl_lines):
+            r = i + 4
+            cell = ws_cl.cell(r, 1)
+            if line.startswith("## "):
+                ws_cl.merge_cells(f"A{r}:D{r}")
+                cell.value = line[3:]
+                cell.font = Font(name=FONT, size=11, bold=True, color=PRIMARY)
+                ws_cl.row_dimensions[r].height = 20
+            elif line.startswith("### "):
+                ws_cl.merge_cells(f"A{r}:D{r}")
+                cell.value = line[4:]
+                cell.font = Font(name=FONT, size=10, bold=True, color=TEXT)
+                ws_cl.row_dimensions[r].height = 16
+            elif line.strip():
+                ws_cl.merge_cells(f"A{r}:D{r}")
+                cell.value = line
+                cell.font = Font(name=FONT, size=9, color=SECOND)
+                cell.alignment = align("left", "top", wrap=True)
+                est_h = max(14, (len(line) // 110 + 1) * 12)
+                ws_cl.row_dimensions[r].height = est_h
+            else:
+                ws_cl.row_dimensions[r].height = 6
+    else:
+        put(ws_cl, "A4:D4", "（CHANGELOG.md 未找到）", font=Font(name=FONT, size=9, color=DANGER))
+    ws_cl.freeze_panes = "A3"
     wb.save(target)
     print("saved", target)
 

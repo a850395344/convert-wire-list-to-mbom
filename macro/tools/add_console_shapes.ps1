@@ -62,7 +62,6 @@ try {
     Add-Button 'btnPickEbom' $capEbom 'K11:L13' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PickEbom' $false
     Add-Button 'btnPickPoints' $capPoints 'K15:L17' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PickPoints' $false
     Add-Button 'btnDownloadPointsTpl' $capPointsTpl 'K19:L19' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_DownloadPointsTpl' $false
-    Add-Button 'btnChangelog' $capChangelog 'K21:L21' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_ShowChangelog' $false
     Add-Button 'btnPasteWirelist' $capPasteWire 'K42:L43' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PasteWirelist' $false
     Add-Button 'btnPasteEbom' $capPasteEbom 'K48:L49' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PasteEbom' $false
     Add-Button 'btnGenerateMbom' $capGenerate 'C25:D26' 204.0 34.0 $primaryFill 0 0 $primaryText 14.0 $true 'W2M_Generate' $false

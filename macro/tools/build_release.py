@@ -18,7 +18,6 @@ TOOLS = Path(__file__).resolve().parent
 MACRO = TOOLS.parent
 REPO = MACRO.parent
 SRC = MACRO / "src"
-CHANGELOG_SRC = REPO / "CHANGELOG.md"
 
 
 def run(cmd: list[str], *, cwd: Path | None = None) -> None:
@@ -30,7 +29,7 @@ def run(cmd: list[str], *, cwd: Path | None = None) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(MACRO / "dist" / "wire2mbom_macro_v1.0.3.xlsm"))
+    ap.add_argument("--out", default=str(MACRO / "dist" / "wire2mbom_macro_v1.0.4.xlsm"))
     ap.add_argument("--keep-temp", action="store_true")
     args = ap.parse_args()
     out = Path(args.out).resolve()
@@ -59,11 +58,6 @@ def main() -> None:
         if out.exists():
             out.unlink()
         shutil.copy2(built, out)
-        # 版本日志工作表在运行时从成品同目录的 CHANGELOG.md 读取，随成品一起交付。
-        if CHANGELOG_SRC.exists():
-            changelog_dst = out.parent / "CHANGELOG.md"
-            shutil.copy2(CHANGELOG_SRC, changelog_dst)
-            print(f"OK {changelog_dst} ({changelog_dst.stat().st_size} bytes)")
         print(f"OK {out} ({out.stat().st_size} bytes)")
     finally:
         if not args.keep_temp:
