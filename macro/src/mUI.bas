@@ -1,0 +1,531 @@
+Option Explicit
+
+' Console UI and public button macros for wire2mbom table macro.
+Private mBusy As Boolean
+Private mPrevScreen As Boolean
+Private mPrevEvents As Boolean
+Private mPrevAlerts As Boolean
+Private mPrevCalc As Variant
+Private mPrevStatus As Variant
+
+Private Const PLACEHOLDER_PROJECT As String = "自动取图纸号 / 车型，可手动修改"
+
+Private Function UI_Color(ByVal h As String) As Long
+    Dim r As Long, g As Long, b As Long
+    r = CLng("&H" & Mid$(h, 1, 2))
+    g = CLng("&H" & Mid$(h, 3, 2))
+    b = CLng("&H" & Mid$(h, 5, 2))
+    UI_Color = RGB(r, g, b)
+End Function
+
+Private Function UI_Sheet() As Worksheet
+    Set UI_Sheet = ThisWorkbook.Worksheets(1)
+End Function
+
+Private Function UI_Text(ByVal ws As Worksheet, ByVal addr As String) As String
+    Dim v As Variant
+    v = ws.Range(addr).Value
+    If IsError(v) Then UI_Text = "": Exit Function
+    UI_Text = PyStrip(CStr(v))
+End Function
+
+Private Function UI_Joined(ByVal ws As Worksheet, ByVal addr As String) As String
+    UI_Joined = Replace(NzText(ws.Range(addr).Value), vbCr, " ")
+End Function
+
+Private Function UI_IsFile(ByVal p As String) As Boolean
+    Dim fso As Object
+    If Len(p) = 0 Then Exit Function
+    On Error GoTo SimpleDir
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    UI_IsFile = fso.FileExists(p)
+    Exit Function
+SimpleDir:
+    UI_IsFile = (Len(Dir$(p)) > 0)
+End Function
+
+Private Sub UI_PaintRange(ByVal ws As Worksheet, ByVal addr As String, ByVal fillHex As String, ByVal fontHex As String, Optional ByVal bold As Boolean = False, Optional ByVal italic As Boolean = False, Optional ByVal fontSize As Double = 0, Optional ByVal wrap As Boolean = False, Optional ByVal horizontal As Long = -4108, Optional ByVal indent As Long = 0)
+    Dim rng As Range
+    W2M_Trace "UI_PaintRange enter " & addr & " fill=" & fillHex & " font=" & fontHex & " indent=" & CStr(indent)
+    Set rng = ws.Range(addr)
+    If Len(fillHex) > 0 Then rng.Interior.Color = UI_Color(fillHex)
+    W2M_Trace "UI_PaintRange fill ok"
+    With rng.Font
+        .Name = "Microsoft YaHei"
+        W2M_Trace "UI_PaintRange font name ok"
+        If Len(fontHex) > 0 Then .Color = UI_Color(fontHex)
+        .Bold = bold
+        .Italic = italic
+        If fontSize > 0 Then .Size = fontSize
+    End With
+    W2M_Trace "UI_PaintRange font ok"
+    rng.HorizontalAlignment = horizontal
+    W2M_Trace "UI_PaintRange halign ok"
+    rng.VerticalAlignment = -4108
+    W2M_Trace "UI_PaintRange valign ok"
+    rng.WrapText = wrap
+    W2M_Trace "UI_PaintRange wrap ok"
+    If indent > 0 Then
+        W2M_Trace "UI_PaintRange setting indent"
+        On Error Resume Next
+        rng.IndentLevel = indent
+        Err.Clear
+        On Error GoTo 0
+        W2M_Trace "UI_PaintRange indent attempted"
+    End If
+End Sub
+
+Private Sub UI_SetValue(ByVal ws As Worksheet, ByVal addr As String, ByVal text As String)
+    ws.Range(addr).NumberFormat = "@"
+    ws.Range(addr).Value = text
+End Sub
+
+Private Sub UI_Pill(ByVal text As String, ByVal fillHex As String, ByVal fontHex As String)
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    ws.Range("K2").Value = text
+    UI_PaintRange ws, "K2:L2", fillHex, fontHex, True, False, 9, False, -4108, 0
+    ws.Range("K2:L2").Borders.LineStyle = 0
+End Sub
+
+Private Sub UI_ActionStatus(ByVal text As String, ByVal fillHex As String, ByVal fontHex As String, Optional ByVal bold As Boolean = True, Optional ByVal wrap As Boolean = False)
+    Dim ws As Worksheet
+    W2M_Trace "UI_ActionStatus enter len=" & CStr(Len(text))
+    Set ws = UI_Sheet()
+    ws.Range("E25").Value = text
+    W2M_Trace "UI_ActionStatus value set"
+    UI_PaintRange ws, "E25:L26", fillHex, fontHex, bold, False, 10.5, wrap, -4131, 1
+    W2M_Trace "UI_ActionStatus painted"
+End Sub
+
+Private Sub UI_Summary(ByVal line1 As String, ByVal line2 As String, ByVal line3 As String, Optional ByVal isError As Boolean = False)
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    ws.Rows(31).RowHeight = IIf(isError, 32, 18)
+    ws.Range("C31").Value = line1
+    ws.Range("C32").Value = line2
+    ws.Range("C33").Value = line3
+    UI_PaintRange ws, "C31:L31", "", IIf(isError, "D14343", "0F172A"), True, False, 10, isError, -4131, 0
+    UI_PaintRange ws, "C32:L32", "", IIf(isError, "52606D", "0F172A"), False, False, 10, True, -4131, 0
+    UI_PaintRange ws, "C33:L33", "", IIf(isError, "8A97A8", "52606D"), False, False, 10, True, -4131, 0
+End Sub
+
+Public Function UI_DeriveProject(ByVal meta As Object, ByVal srcPath As String) As String
+    Dim raw As String, k As Variant, stem As String, fso As Object
+    For Each k In Array("图纸号", "车型")
+        raw = ""
+        If meta.Exists(CStr(k)) Then raw = PyStrip(NzText(meta(CStr(k))))
+        If Len(raw) > 0 And raw <> "-" Then
+            If Not (LCase$(raw) = "none" Or raw = "未命名项目") Then
+                UI_DeriveProject = raw
+                Exit Function
+            End If
+        End If
+    Next k
+    On Error Resume Next
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    stem = fso.GetBaseName(srcPath)
+    On Error GoTo 0
+    If Len(stem) > 0 Then UI_DeriveProject = stem Else UI_DeriveProject = "未命名项目"
+End Function
+
+Public Function UI_CleanProject(ByVal raw As String) As String
+    Dim s As String, i As Long, ch As String, code As Long, invalid As String
+    s = PyStrip(raw)
+    invalid = "\/:*?[]"
+    For i = Len(s) To 1 Step -1
+        ch = Mid$(s, i, 1)
+        code = AscW(ch) And &HFFFF&
+        If code < 32 Or InStr(1, invalid, ch, vbBinaryCompare) > 0 Then
+            s = Left$(s, i - 1) & Mid$(s, i + 1)
+        End If
+    Next i
+    Do While Len(s) > 0
+        ch = Left$(s, 1)
+        If ch = "'" Or IsPySpace(AscW(ch)) Then s = Mid$(s, 2) Else Exit Do
+    Loop
+    Do While Len(s) > 0
+        ch = Right$(s, 1)
+        If ch = "'" Or IsPySpace(AscW(ch)) Then s = Left$(s, Len(s) - 1) Else Exit Do
+    Loop
+    If Len(s) = 0 Then s = "未命名项目"
+    If Len(s) > 24 Then s = Left$(s, 24)
+    UI_CleanProject = s
+End Function
+
+Public Function UI_MakeSheetName(ByVal raw As String) As String
+    Dim prefix As String, suffix As String
+    suffix = "MBOM待核对"
+    prefix = UI_CleanProject(raw)
+    If Len(prefix) > 31 - Len(suffix) Then prefix = Left$(prefix, 31 - Len(suffix))
+    UI_MakeSheetName = prefix & suffix
+End Function
+
+Private Sub UI_ProjectDisplay(ByVal text As String, ByVal isPlaceholder As Boolean)
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    ws.Range("E22").Value = text
+    UI_PaintRange ws, "E22:J22", "F7F9FC", IIf(isPlaceholder, "8A97A8", "0F172A"), Not isPlaceholder, False, IIf(isPlaceholder, 10, 11), False, -4131, 1
+End Sub
+
+Private Sub UI_ResetWireTexts()
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    ws.Range("C8").Value = "尚未选择线表文件"
+    UI_PaintRange ws, "C8:J8", "FFFFFF", "52606D", False, False, 11, False, -4131, 0
+    ws.Range("C9").Value = "点击右侧「选择线表…」· 仅在本机只读解析，不修改源文件"
+    UI_PaintRange ws, "C9:J9", "FFFFFF", "8A97A8", False, False, 9, False, -4131, 0
+End Sub
+
+Private Sub UI_ResetEbomTexts()
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    ws.Range("C12").Value = "未导入  ·  允许直接生成 MBOM，对应列保持 “-”"
+    UI_PaintRange ws, "C12:J12", "FFFFFF", "52606D", False, False, 10, False, -4131, 0
+    ws.Range("C13").Value = "可选  ·  导入后按生产列自动补全端子 / Jetty 码 / 雨塞 / 处理方式 / 绝缘方式"
+    UI_PaintRange ws, "C13:J13", "FFFFFF", "8A97A8", False, False, 9, False, -4131, 0
+End Sub
+
+Private Sub UI_ResetPointsTexts()
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    ws.Range("C16").Value = "未导入  ·  不启用搭铁连通分组，不按 GB 前缀兜底"
+    UI_PaintRange ws, "C16:J16", "FFFFFF", "52606D", False, False, 10, False, -4131, 0
+    ws.Range("C17").Value = "可选  ·  导入后识别压接点、搭铁点、方向与看板级别"
+    UI_PaintRange ws, "C17:J17", "FFFFFF", "8A97A8", False, False, 9, False, -4131, 0
+End Sub
+
+Private Sub UI_InfoGood(ByVal addr As String, ByVal text As String)
+    Dim ws As Worksheet, rr As String
+    Set ws = UI_Sheet()
+    rr = Replace(addr, "C", "C", 1, 1)
+    ws.Range(addr).Value = text
+    If addr = "C9" Then rr = "C9:J9"
+    If addr = "C13" Then rr = "C13:J13"
+    If addr = "C17" Then rr = "C17:J17"
+    UI_PaintRange ws, rr, "E8F4F4", "0F5C63", True, False, 9, False, -4131, 1
+End Sub
+
+Private Sub UI_InfoBad(ByVal addr As String, ByVal text As String)
+    Dim ws As Worksheet, rr As String
+    Set ws = UI_Sheet()
+    ws.Range(addr).Value = text
+    rr = Replace(addr, "C", "C", 1, 1)
+    If addr = "C9" Then rr = "C9:J9"
+    If addr = "C13" Then rr = "C13:J13"
+    If addr = "C17" Then rr = "C17:J17"
+    UI_PaintRange ws, rr, "FDECEC", "D14343", True, False, 9, False, -4131, 1
+End Sub
+
+' kind: 1 wirelist, 2 EBOM, 3 points. Returns True on successful preview.
+Public Function UI_ImportPath(ByVal kind As Long, ByVal p As String) As Boolean
+    Dim ws As Worksheet, rd As Object, maps As Object, pts As Object, meta As Object
+    Dim info As String, rawProject As String, stateAddr As String, dispAddr As String, infoAddr As String
+    Set ws = UI_Sheet()
+    p = PyStrip(p)
+    If Len(p) = 0 Then Exit Function
+    stateAddr = "AA" & CStr(kind)
+    UI_SetValue ws, stateAddr, p
+    On Error GoTo ImportFailed
+    Select Case kind
+        Case 1
+            dispAddr = "C8": infoAddr = "C9"
+            ws.Range("C8").Value = p
+    UI_PaintRange ws, "C8:J8", "FFFFFF", "0F172A", True, False, 10.5, False, -4131, 0
+            UI_InfoGood "C9", "正在读取线表并识别表头…"
+            Set rd = RD_Read(p, "auto_wirelist")
+            If Not CBool(rd("ok")) Then
+                UI_InfoBad "C9", "读取失败  ·  " & Replace(NzText(rd("error")), vbCr, " "): UI_InfoBad "C9", "读取失败  ·  " & Replace(NzText(rd("error")), vbCr, " ")
+            Else
+                Set meta = rd("meta")
+                info = "已识别  ·  Sheet「" & meta("_sheet_name") & "」  ·  表头第 " & meta("_header_row") & " 行  ·  有效 " & rd("records").Count & " 行  ·  " & rd("variantCount") & " 个变体"
+                UI_InfoGood "C9", info
+                rawProject = UI_DeriveProject(meta, p)
+                UI_ProjectDisplay rawProject, False
+                UI_Pill "就绪", "E8F4F4", "0F5C63"
+            End If
+        Case 2
+            infoAddr = "C13"
+            ws.Range("C12").Value = p
+    UI_PaintRange ws, "C12:J12", "FFFFFF", "0F172A", True, False, 10.5, False, -4131, 0
+            UI_InfoGood "C13", "正在载入 EBOM 生产列…"
+            Set maps = EB_Load(p)
+            If Not CBool(maps("ok")) Then
+                UI_InfoBad "C13", "载入失败  ·  " & Replace(NzText(maps("error")), vbCr, " ")
+            Else
+                info = "已载入  ·  " & maps("rows") & " 条材料记录  ·  端子点 " & maps("terminal_by_point").Count & "  ·  防水塞 " & maps("seal_by_pair").Count & "  ·  工艺点 " & maps("process_by_point").Count
+                UI_InfoGood "C13", info
+                UI_Pill "就绪", "E8F4F4", "0F5C63"
+            End If
+        Case 3
+            infoAddr = "C17"
+            ws.Range("C16").Value = p
+    UI_PaintRange ws, "C16:J16", "FFFFFF", "0F172A", True, False, 10.5, False, -4131, 0
+            UI_InfoGood "C17", "正在载入点位表…"
+            Set pts = PT_Load(p)
+            If Not CBool(pts("ok")) Then
+                UI_InfoBad "C17", "载入失败  ·  " & Replace(NzText(pts("error")), vbCr, " ")
+            Else
+                info = "已载入  ·  压接点 " & pts("weld").Count & " 个  ·  搭铁点 " & pts("ground").Count & " 个"
+                If pts.Exists("duplicates") Then info = info & "  ·  重复编号 " & pts("duplicates").Count & " 个"
+                UI_InfoGood "C17", info
+                UI_Pill "就绪", "E8F4F4", "0F5C63"
+            End If
+    End Select
+    UI_ImportPath = True
+    Exit Function
+ImportFailed:
+    Dim msg As String
+    msg = "载入失败  ·  " & Err.Description
+    Select Case kind
+        Case 1: UI_InfoBad "C9", msg
+        Case 2: UI_InfoBad "C13", msg
+        Case 3: UI_InfoBad "C17", msg
+    End Select
+    UI_ImportPath = False
+End Function
+
+Private Sub UI_Pick(ByVal kind As Long)
+    Dim ws As Worksheet, stateAddr As String, title As String, p As String
+    Dim oldScreen As Boolean
+    If mBusy Then Exit Sub
+    On Error GoTo PickErr
+    Set ws = UI_Sheet()
+    stateAddr = "AA" & CStr(kind)
+    Select Case kind
+        Case 1: title = "选择线表（回路表）  ·  Windows 原生文件对话框"
+        Case 2: title = "选择 EBOM（可选）  ·  Windows 原生文件对话框"
+        Case 3: title = "选择点位表（可选）  ·  Windows 原生文件对话框"
+    End Select
+    p = FD_PickExcel(title, UV_InitialFile(ws.Range(stateAddr).Value, kind))
+    If Len(p) = 0 Then
+        mPrevStatus = Application.StatusBar
+        Exit Sub
+    End If
+    oldScreen = Application.ScreenUpdating
+    Application.ScreenUpdating = False
+    If kind = 1 Then
+        ' clear stale previews for other kinds only when a new wirelist is selected? keep them
+    End If
+    UI_ImportPath kind, p
+    Application.ScreenUpdating = oldScreen
+    Exit Sub
+PickErr:
+    Application.ScreenUpdating = oldScreen
+    UI_Pill "需处理", "FDECEC", "D14343"
+    UI_Summary "未完成导入：" & Err.Description, "请检查文件是否被占用或格式是否受支持后重试。", "", True
+End Sub
+
+Private Function UV_InitialFile(ByVal v As Variant, ByVal kind As Long) As String
+    Dim p As String
+    p = PyStrip(NzText(v))
+    If Len(p) > 0 Then UV_InitialFile = p
+End Function
+
+Public Sub W2M_PickWirelist()
+    UI_Pick 1
+End Sub
+
+Public Sub W2M_PickEbom()
+    UI_Pick 2
+End Sub
+
+Public Sub W2M_PickPoints()
+    UI_Pick 3
+End Sub
+
+Public Sub W2M_ClearSelections()
+    Dim ws As Worksheet
+    On Error Resume Next
+    Application.StatusBar = False
+    Set ws = UI_Sheet()
+    UI_SetValue ws, "AA1", ""
+    UI_SetValue ws, "AA2", ""
+    UI_SetValue ws, "AA3", ""
+    UI_PaintRange ws, "AA1:AA3", "", "", False, False, 0, False, -4131, 0
+    UI_ResetWireTexts
+    UI_ResetEbomTexts
+    UI_ResetPointsTexts
+    UI_ProjectDisplay PLACEHOLDER_PROJECT, True
+    UI_ActionStatus "○  等待导入      先选择线表；EBOM 与点位表按需添加", "F3F6FA", "52606D", False, False
+    UI_Pill "等待导入", "F3F6FA", "52606D"
+    UI_Summary "尚未生成 MBOM。", "选择线表后可生成；校验信息会与源线表、输出行保持可追溯。", "结果页以「待核对」命名，仅作为核对底稿，不表示已批准投产。", False
+    ThisWorkbook.Worksheets(1).Activate
+End Sub
+
+Public Sub UI_Progress(ByVal pct As Long, ByVal msg As String)
+    On Error Resume Next
+    Dim ws As Worksheet
+    W2M_Trace "UI_Progress " & CStr(pct) & " " & msg
+    Set ws = UI_Sheet()
+    UI_Pill "转换中", "E8F4F4", "2563EB"
+    ws.Range("E25").Value = "◌  正在转换  ·  " & CStr(pct) & "%  ·  " & msg
+    UI_PaintRange ws, "E25:L26", "E8F4F4", "0F5C63", True, False, 10.5, False, -4131, 1
+    Application.StatusBar = "wire2mbom  |  " & CStr(pct) & "%  |  " & msg
+    DoEvents
+End Sub
+
+Private Sub UI_ShowFailure(ByVal msg As String)
+    Dim ws As Worksheet
+    On Error Resume Next
+    Set ws = UI_Sheet()
+    UI_Pill "需处理", "FDECEC", "D14343"
+    UI_ActionStatus "×  转换未完成  ·  请核对下方提示并修正后重试", "FDECEC", "D14343", True, False
+    UI_Summary msg, "请检查所选文件是否为受支持的 Excel 工作簿、是否含有效表头与必需字段。", "未生成新的结果页；已生成的原结果页不会被本次失败覆盖。", True
+    UI_SetValue ws, "AA4", "ERROR: " & msg
+    Application.StatusBar = "wire2mbom  |  " & msg
+End Sub
+
+Private Function UI_RunGeneration() As String
+    Dim ws As Worksheet, srcPath As String, ebomPath As String, pointsPath As String
+    Dim userProject As String, rawProject As String, target As String
+    Dim res As Object, render As Object, errText As String
+    Dim rowsCount As Long, warns As Long, errs As Long, issues As Long, totalIssues As Long
+    Dim totalGroups As Long, crimpTotal As Long, aggCount As Long, variantCount As Long
+    Dim ebomPhrase As String
+    Dim i As Long
+    If mBusy Then UI_RunGeneration = "忙碌": Exit Function
+    mBusy = True
+    On Error GoTo ErrHandler
+    Set ws = UI_Sheet()
+    mPrevScreen = Application.ScreenUpdating
+    mPrevEvents = Application.EnableEvents
+    mPrevAlerts = Application.DisplayAlerts
+    mPrevCalc = Application.Calculation
+    mPrevStatus = Application.StatusBar
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.DisplayAlerts = False
+    Application.Calculation = -4135
+    srcPath = UI_Text(ws, "AA1")
+    ebomPath = UI_Text(ws, "AA2")
+    pointsPath = UI_Text(ws, "AA3")
+    userProject = PyStrip(NzText(ws.Range("E22").Value))
+    If userProject = PLACEHOLDER_PROJECT Then userProject = ""
+    If Len(srcPath) = 0 Then
+        errText = "未选择线表文件：请先点击「选择线表…」。"
+        UI_ShowFailure errText
+        GoTo CleanExit
+    End If
+    W2M_Trace "PL_Run start: " & srcPath
+    Set res = PL_Run(srcPath, ebomPath, pointsPath, "auto_wirelist")
+    W2M_Trace "PL_Run returned ok=" & CStr(res("ok")) & " err=" & NzText(res("error"))
+    If Not CBool(res("ok")) Then
+        errText = NzText(res("error"))
+        UI_ShowFailure errText
+        GoTo CleanExit
+    End If
+    If Len(userProject) = 0 Then
+        rawProject = UI_DeriveProject(res("meta"), srcPath)
+    Else
+        rawProject = userProject
+    End If
+    rawProject = UI_CleanProject(rawProject)
+    target = UI_MakeSheetName(rawProject)
+    res.Add "targetSheetName", target
+    UI_Progress 92, "写入工作表 2 与核对辅助页"
+    Set render = EX_Render(res)
+    If Not CBool(render("ok")) Then
+        errText = "结果页写入失败：" & NzText(render("error"))
+        UI_ShowFailure errText
+        GoTo CleanExit
+    End If
+    rowsCount = res("rows").Count
+    W2M_Trace "UI success: rowsCount=" & CStr(rowsCount)
+    variantCount = CLng(res("variantCount"))
+    aggCount = res("aggregation").Count
+    W2M_Trace "UI success: counts variants=" & CStr(variantCount) & " agg=" & CStr(aggCount)
+    totalGroups = 0
+    If res("stats").Exists("总组数") Then totalGroups = CLng(res("stats")("总组数"))
+    W2M_Trace "UI success: totalGroups=" & CStr(totalGroups)
+    crimpTotal = 0
+    If res("stats").Exists("crimp") Then
+        crimpTotal = CLng(res("stats")("crimp")("端子1")) + CLng(res("stats")("crimp")("端子2"))
+    End If
+    W2M_Trace "UI success: crimpTotal=" & CStr(crimpTotal)
+    totalIssues = res("issues").Count
+    W2M_Trace "UI success: totalIssues=" & CStr(totalIssues)
+    For i = 1 To totalIssues
+        Select Case CStr(res("issues")(i)("level"))
+            Case "warn": warns = warns + 1
+            Case "error": errs = errs + 1
+        End Select
+    Next i
+    If res("stats").Exists("ebom") Then ebomPhrase = "EBOM 已补全" Else ebomPhrase = "未导入 EBOM（对应列保持 “-”）"
+    Application.ScreenUpdating = mPrevScreen
+    UI_Progress 100, "完成"
+    W2M_Trace "UI success: progress100 done"
+    UI_Pill "待核对", "E8F4F4", "0F5C63"
+    W2M_Trace "UI success: pill done"
+    UI_ActionStatus "●  转换完成 · 待核对      输出 " & rowsCount & " 行  /  " & (warns + errs) & " 条校验提示", "E8F4F4", "0F5C63", True, False
+    W2M_Trace "UI success: action status done"
+    UI_ProjectDisplay rawProject, False
+    W2M_Trace "UI success: project display done"
+    UI_Summary "工作表「" & target & "」已生成，请进入工作表 2 逐行核对。", _
+        "输出 " & rowsCount & " 行  ·  " & variantCount & " 个变体  ·  物料汇总 " & aggCount & " 项  ·  " & totalGroups & " 个分组", _
+        "校验提示 " & totalIssues & " 条（警告 " & warns & " / 错误 " & errs & "）  ·  合压 siehe 改写 " & crimpTotal & " 处  ·  " & ebomPhrase, False
+    W2M_Trace "UI success: summary done"
+    UI_SetValue ws, "AA4", "OK: " & target & " | rows=" & rowsCount & " | issues=" & totalIssues
+    W2M_Trace "UI success: AA4 done"
+    UI_RunGeneration = "OK: " & target
+    W2M_Trace "UI success: return value assigned"
+    Application.StatusBar = "wire2mbom  |  已生成 " & target
+    On Error Resume Next
+    ThisWorkbook.Worksheets(target).Activate
+    On Error GoTo 0
+    W2M_Trace "UI success: result sheet activated"
+    GoTo CleanExit
+
+ErrHandler:
+    errText = Err.Description
+    W2M_Trace "UI_RunGeneration ErrHandler: " & CStr(Err.Number) & " " & errText
+    Err.Clear
+    On Error Resume Next
+    UI_ShowFailure "转换异常：" & errText
+    On Error GoTo 0
+    If Len(errText) = 0 Then errText = "未知错误"
+    UI_RunGeneration = "ERROR: " & errText
+CleanExit:
+    On Error Resume Next
+    If Not IsEmpty(mPrevCalc) Then Application.Calculation = mPrevCalc
+    If Not IsEmpty(mPrevStatus) Then Application.StatusBar = mPrevStatus
+    Application.EnableEvents = mPrevEvents
+    Application.DisplayAlerts = mPrevAlerts
+    Application.ScreenUpdating = mPrevScreen
+    mBusy = False
+    On Error GoTo 0
+End Function
+
+Public Sub W2M_Generate()
+    UI_RunGeneration
+End Sub
+
+Public Function W2M_TestGenerate(ByVal srcPath As String, Optional ByVal ebomPath As String = "", Optional ByVal pointsPath As String = "", Optional ByVal projectName As String = "", Optional ByVal refreshPreview As Boolean = False) As String
+    Dim ws As Worksheet
+    Set ws = UI_Sheet()
+    UI_SetValue ws, "AA1", srcPath
+    UI_SetValue ws, "AA2", ebomPath
+    UI_SetValue ws, "AA3", pointsPath
+    If Len(projectName) > 0 Then
+        ws.Range("E22").Value = projectName
+    Else
+        ws.Range("E22").Value = PLACEHOLDER_PROJECT
+    End If
+    If refreshPreview Then
+        If Len(srcPath) > 0 Then UI_ImportPath 1, srcPath
+        If Len(ebomPath) > 0 Then UI_ImportPath 2, ebomPath
+        If Len(pointsPath) > 0 Then UI_ImportPath 3, pointsPath
+        If Len(projectName) > 0 Then ws.Range("E22").Value = projectName
+    End If
+    W2M_TestGenerate = UI_RunGeneration()
+End Function
+
+Public Sub W2M_OnOpen()
+    On Error Resume Next
+    Dim w As Object
+    Application.StatusBar = False
+    For Each w In ThisWorkbook.Windows
+        w.DisplayGridlines = False
+    Next w
+    ThisWorkbook.Worksheets(1).Activate
+End Sub
