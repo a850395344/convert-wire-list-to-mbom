@@ -194,6 +194,20 @@ def _row_press_codes(row: dict, null: str = NULL) -> set[str]:
     }
 
 
+def _dup_key(row: dict) -> tuple:
+    """物料汇总去重键：同一根物理线只计一次。
+
+    优先用物理源行号 ``_src``（reader 的一条记录 = 一根物理线）；
+    ``_src`` 缺失/为空时回退到该行输出副本的 ``_row_uid``。
+    双绞压接线经 ``_expand_weld`` 预拆分出的多个副本共享同一个 ``_src``，
+    复制到多个配置组后只有首次出现 ``_dup=False``，其余副本 ``_dup=True``。
+    """
+    src = row.get("_src")
+    if src is not None and str(src) not in ("", NULL):
+        return ("S", src)
+    return ("U", row.get("_row_uid"))
+
+
 # ---------------------------------------------------------------- 组键
 def _shield_press_map(records, rules: dict, points=None) -> dict[str, str]:
     """屏蔽层引线连到的压接点 -> 屏蔽 MC。
@@ -428,11 +442,11 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                 nr["_grp_tw"] = comp_tw.get(cid, "")
                 nr["_configs"] = ()
                 nr["_variants"] = []
-                uid = nr.get("_row_uid")
-                if uid in seen_src:
+                key = _dup_key(nr)
+                if key in seen_src:
                     nr["_dup"] = True
                 else:
-                    seen_src.add(uid)
+                    seen_src.add(key)
                     nr["_dup"] = False
                 new_rows.append(nr)
             continue
@@ -447,11 +461,11 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                 nr["_grp_tw"] = comp_tw.get(cid, "")
                 nr["_configs"] = cfg_idx
                 nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
-                uid = nr.get("_row_uid")
-                if uid in seen_src:
+                key = _dup_key(nr)
+                if key in seen_src:
                     nr["_dup"] = True
                 else:
-                    seen_src.add(uid)
+                    seen_src.add(key)
                     nr["_dup"] = False
                 new_rows.append(nr)
 
@@ -468,11 +482,11 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                 nr["_grp_tw"] = ""
                 nr["_configs"] = ()
                 nr["_variants"] = []
-                uid = nr.get("_row_uid")
-                if uid in seen_ord:
+                key = _dup_key(nr)
+                if key in seen_ord:
                     nr["_dup"] = True
                 else:
-                    seen_ord.add(uid)
+                    seen_ord.add(key)
                     nr["_dup"] = False
                 ordinary_new.append(nr)
             continue
@@ -499,11 +513,11 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                 nr["_grp_tw"] = ""
                 nr["_configs"] = cfg_idx
                 nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
-                uid = nr.get("_row_uid")
-                if uid in seen_ord:
+                key = _dup_key(nr)
+                if key in seen_ord:
                     nr["_dup"] = True
                 else:
-                    seen_ord.add(uid)
+                    seen_ord.add(key)
                     nr["_dup"] = False
                 ordinary_new.append(nr)
     return non_twin + new_rows + ordinary_new

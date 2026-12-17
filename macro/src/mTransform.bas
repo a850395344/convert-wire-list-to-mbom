@@ -926,6 +926,24 @@ Private Function TR_RowPressCodes(ByVal row As Object) As Object
     Set TR_RowPressCodes = d
 End Function
 
+' 物料汇总去重键：同一根物理线只计一次。
+' 优先物理源行号 _src（reader 一条记录 = 一根物理线）；_src 缺失/为空时回退该行副本的 _row_uid。
+' 双绞压接线经 TR_ExpandWeld 预拆分出的多个副本共享同一个 _src，复制到多个配置组后
+' 只有首次出现 _dup = False，其余副本 _dup = True。
+Private Function TR_DupKey(ByVal r As Object) As String
+    Dim src As Variant
+    If r.Exists("_src") Then
+        src = r("_src")
+        If Not IsEmpty(src) And Not IsNull(src) Then
+            If Len(CStr(src)) > 0 And CStr(src) <> TR_NULL Then
+                TR_DupKey = "S|" & CStr(src)
+                Exit Function
+            End If
+        End If
+    End If
+    TR_DupKey = "U|" & CStr(CLng(r("_row_uid")))
+End Function
+
 ' 双绞压接线按「同压接点 + 同绞合线」连通成大组，再按配置列回路号集合拆分；
 ' 共享焊点的非双绞线并入双绞大组；输出保留非双绞行原相对顺序。
 Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records As Collection, ByVal variants As Variant, Optional ByVal rulesObj As Object = Nothing) As Collection
@@ -946,7 +964,7 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     Dim r As Object, twinRows As Collection, nonTwin As Collection, twinPress As Object
     Dim assigned As Object, keepNon As Collection, newRows As Collection, seenSrc As Object
     Dim crows As Collection, gr As Object, cfgIdx As Variant, nr As Object
-    Dim vcount As Long, active As Object, jv As Variant, uidVal As Long, patR As String
+    Dim vcount As Long, active As Object, jv As Variant, uidVal As String, patR As String
     Dim ordRows As Collection, ordIdxBySrc As Object, ordCodes As Object, ordCode As Variant
     Dim ordN As Long, ordOi As Long, ordRoot As Long, ordParent() As Long
     Dim ordPointMap As Object, ordRootMap As Object, ordComps As Collection, ordCompCodes As Collection
@@ -1276,7 +1294,7 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
                 nr("_grp_tw") = TR_GetOrEmpty(compTw, cid)
                 nr("_configs") = Array()
                 nr("_variants") = Array()
-                uidVal = CLng(nr("_row_uid"))
+                uidVal = TR_DupKey(nr)
                 If seenSrc.Exists(uidVal) Then
                     nr("_dup") = True
                 Else
@@ -1303,7 +1321,7 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
                         nr("_grp_tw") = TR_GetOrEmpty(compTw, cid)
                         nr("_configs") = cfgIdx
                         nr("_variants") = TR_FlagsFromSet(vcount, active)
-                        uidVal = CLng(nr("_row_uid"))
+                        uidVal = TR_DupKey(nr)
                         If seenSrc.Exists(uidVal) Then
                             nr("_dup") = True
                         Else
@@ -1426,7 +1444,7 @@ OrdinaryStage:
                         nr("_grp_tw") = TR_GetOrEmpty(compTw, ordHit)
                         nr("_configs") = Array()
                         nr("_variants") = Array()
-                        uidVal = CLng(nr("_row_uid"))
+                        uidVal = TR_DupKey(nr)
                         If ordAttSeen.Exists(uidVal) Then
                             nr("_dup") = True
                         Else
@@ -1454,7 +1472,7 @@ OrdinaryStage:
                                 nr("_grp_tw") = TR_GetOrEmpty(compTw, ordHit)
                                 nr("_configs") = cfgIdx
                                 nr("_variants") = TR_FlagsFromSet(vcount, ordActive)
-                                uidVal = CLng(nr("_row_uid"))
+                                uidVal = TR_DupKey(nr)
                                 If ordAttSeen.Exists(uidVal) Then
                                     nr("_dup") = True
                                 Else
@@ -1488,7 +1506,7 @@ OrdinaryStage:
                     nr("_grp_tw") = ""
                     nr("_configs") = Array()
                     nr("_variants") = Array()
-                    uidVal = CLng(nr("_row_uid"))
+                    uidVal = TR_DupKey(nr)
                     If ordSeen.Exists(uidVal) Then
                         nr("_dup") = True
                     Else
@@ -1546,7 +1564,7 @@ OrdinaryStage:
                             nr("_grp_tw") = ""
                             nr("_configs") = cfgIdx
                             nr("_variants") = TR_FlagsFromSet(vcount, ordActive)
-                            uidVal = CLng(nr("_row_uid"))
+                            uidVal = TR_DupKey(nr)
                             If ordSeen.Exists(uidVal) Then
                                 nr("_dup") = True
                             Else

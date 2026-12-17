@@ -186,7 +186,9 @@ def test_aggregation(parsed):
     agg = aggregate(rows, rules_)
     # 普通压接线现在与双绞压接线使用同一套大组复制规则：同一根线复制到多个配置组时
     # 只有首次出现计入聚合，避免物理线被重复统计（27 根普通压接线各复制一次）。
-    assert sum(b["数量"] for b in agg) == 821
+    # 源表 816 行中，GB08JC 的配置模式为全 0，按现有规则不生成 MBOM 行；
+    # 有效物理线数 = 815。sum(_dup == False) 必须严格等于有效物理线数，不能重复算下料根数。
+    assert sum(b["数量"] for b in agg) == 815
     assert any(b["数量"] > 1 for b in agg)
     ordinary_copies = [r for r in rows if r.get("_grp_key") and r["_grp_key"][0] == "压接线"]
     assert ordinary_copies and all("_dup" in r for r in ordinary_copies)
@@ -393,6 +395,48 @@ def test_twin_sort_by_tw(parsed):
         nonempty = [x for x in tws if x]
         nums = [int("".join(c for c in x if c.isdigit()) or 0) for x in nonempty]
         assert nums == sorted(nums), nonempty
+
+def test_twin_cross_group_dedup():
+    """双绞压接线跨配置组复制后，同一物理线只首次计入物料汇总（数量=1）。"""
+    from collections import defaultdict
+    from wire2mbom.core.models import WireRecord
+
+    rules_ = loader.load_rules()
+
+    def twin(no: str, pat: str, src_row: int) -> WireRecord:
+        return WireRecord(
+            fields={
+                "回路号": no, "左标号": "SCX100", "左孔位": "R",
+                "右标号": "SCX100", "右孔位": "L",
+                "左端子": "T-A", "右端子": "T-B",
+                "绞合线": "TWX1", "线径": "0.5", "颜色": "红",
+                "净长度": "100", "备注": "", "供应商零件号": "P-" + no,
+            },
+            src_row=src_row, variants=["V1", "V2", "V3", "V4"], pattern=pat,
+            left_weld=True, right_weld=True,
+        )
+
+    meta = {"车型": "T", "版本": "V", "图纸号": "P", "日期": "2026-01-01"}
+    # 同一压接点/同绞合线：C1 只在配置列0，C2 只在1..3，C3 全配置（跨两组被复制）。
+    records = [twin("C1", "1000", 1), twin("C2", "0111", 2), twin("C3", "1111", 3)]
+    rows, _stats = build_rows(meta, ["V1", "V2", "V3", "V4"], records, rules_)
+
+    by_src = defaultdict(list)
+    for r in rows:
+        by_src[r["_src"]].append(r)
+    assert len(by_src) == 3
+    for src_row, rs in by_src.items():
+        assert sum(1 for x in rs if not x.get("_dup")) == 1, (src_row, [x.get("_dup") for x in rs])
+    not_dup = sum(1 for r in rows if not r.get("_dup"))
+    assert not_dup == len(records) == 3
+    # 物料汇总数量合计严格等于有效物理线数，不重复计算
+    agg = aggregate(rows, rules_)
+    assert sum(b["数量"] for b in agg) == 3
+    # C3 确实被复制到两个配置组（每行各一份，一份计一次）
+    c3 = by_src[3]
+    assert len(c3) == 2
+    assert sorted(bool(x.get("_dup")) for x in c3) == [False, True]
+
 
 def test_ebom_ignores_columns_after_w(tmp_path):
     """EBOM 只读 A..W，W 后面的配置列/假数据不能进来。"""

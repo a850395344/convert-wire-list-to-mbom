@@ -588,7 +588,8 @@ Public Sub W2M_ShowChangelog()
     Dim r As Long, oldAlerts As Boolean, nRows As Long
     On Error GoTo ErrHandler
     ' 1) 读取 CHANGELOG.md（UTF-8）；失败用内嵌简版
-    path = ThisWorkbook.Path & Application.PathSeparator & "CHANGELOG.md"
+    ' WPS 的 Application 没有 PathSeparator 属性（会报 #450），用字面路径分隔符。
+    path = ThisWorkbook.Path & "\" & "CHANGELOG.md"
     src = ""
     On Error Resume Next
     Set s = CreateObject("ADODB.Stream")
@@ -603,35 +604,40 @@ Public Sub W2M_ShowChangelog()
     End If
     On Error GoTo ErrHandler
     If Len(PyStrip(src)) = 0 Then
-        parts = W2M_ChangelogFallback()
+        Set parts = W2M_ChangelogFallback()
     Else
         src = Replace(src, vbCrLf, vbLf)
         src = Replace(src, vbCr, vbLf)
         parts = Split(src, vbLf)
     End If
     ' 2) 删除旧版本日志页（关确认框），新建放最后
-    oldAlerts = Application.DisplayAlerts
-    Application.DisplayAlerts = False
+    ' 查找已有「版本日志」页（若有则覆盖内容，避免 WPS 下删除中文工作表页的兼容问题）；无则新建放最后。
+    Set ws = Nothing
     For Each old In ThisWorkbook.Worksheets
         If StrComp(old.Name, "版本日志", vbTextCompare) = 0 Then
-            old.Delete
+            Set ws = old
             Exit For
         End If
     Next old
-    Application.DisplayAlerts = oldAlerts
-    Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
-    ws.Name = "版本日志"
+    If ws Is Nothing Then
+        Set ws = ThisWorkbook.Worksheets.Add
+        ws.Name = "版本日志"
+    End If
     On Error Resume Next
+    ws.Cells.Clear
     ws.Tab.Color = UI_Color(UI_C_PRIMARY)
-    On Error GoTo ErrHandler
+    ' WPS 对少数单元格/页面属性支持不全（如 438 方法和数据成员未找到）：
+    ' 逐项宽容写入，失败只跳过该项，保证「版本日志」页与正文仍完整生成。
+    On Error Resume Next
     ws.Columns("A").ColumnWidth = 118#
     ' 3) 标题区
+    On Error GoTo ErrHandler
     ws.Range("A1").Value = "wire2mbom 版本日志"
     ws.Range("A1").Font.Name = "Microsoft YaHei"
     ws.Range("A1").Font.Size = 18
     ws.Range("A1").Font.Bold = True
     ws.Range("A1").Font.Color = UI_Color(UI_C_PRIMARY)
-    ws.Range("A2").Value = "来源：CHANGELOG.md（成品同目录）  ·  表格宏 v1.0.1  ·  作者主页 dream.learnpro.com.cn"
+    ws.Range("A2").Value = "来源：CHANGELOG.md（成品同目录）  ·  表格宏 v1.0.2  ·  作者主页 dream.learnpro.com.cn"
     ws.Range("A2").Font.Name = "Microsoft YaHei"
     ws.Range("A2").Font.Size = 9
     ws.Range("A2").Font.Color = UI_Color(UI_C_WEAK)
@@ -678,10 +684,13 @@ Public Sub W2M_ShowChangelog()
     ws.Cells(r + 1, 1).Font.Size = 9
     ws.Cells(r + 1, 1).Font.Color = UI_Color(UI_C_WEAK)
     ws.Activate
+    ' 生成完毕后回到控制台，避免用户打开后停留在版本日志页
+    ThisWorkbook.Worksheets(1).Activate
+    On Error GoTo ErrHandler
     W2M_Trace "W2M_ShowChangelog rows=" & CStr(r - 3)
     Exit Sub
 ErrHandler:
-    W2M_Trace "W2M_ShowChangelog error: " & Err.Description
+    W2M_Trace "W2M_ShowChangelog error #" & CStr(Err.Number) & ": " & Err.Description
     On Error Resume Next
     Application.DisplayAlerts = oldAlerts
     On Error GoTo 0
@@ -694,7 +703,7 @@ Private Function W2M_ChangelogFallback() As Collection
     arr = Array( _
         "（无法读取成品同目录 CHANGELOG.md，以下为内嵌简版）", _
         "", _
-        "## 表格宏 v1.0.1 — 2026-12-17", _
+        "## 表格宏 v1.0.2 — 2026-12-17", _
         "### 压接线过桥线与 EBOM 工艺补全", _
         "- 普通压接线按共享压接点并查集连通成大组（含 A&B 过桥线），按配置列回路号集合拆分组复制，不再单独成组。", _
         "- EBOM 处理方式补全取消 BDS 前缀限制：非 GB 压接点（SP/SC/SPAU）有端子记录即补写，同值保留、缺侧占位。", _
@@ -704,7 +713,8 @@ Private Function W2M_ChangelogFallback() As Collection
         "- 保存在底部的 M 段下载点位表模板按钮，生成与桌面 write_template 一致的三页签模板。", _
         "- 生成时 E24:L24 单元格条形进度条，100% 变成功色。", _
         "### 回归与验收", _
-        "- pytest 31 passed；run_tests.py 23/23；真实线表+真实 EBOM 七页 TOTAL_DIFF 0。")
+        "- 双绞压接线跨配置组复制仅首次计入物料汇总（_src 去重）。", _
+        "- pytest 32 passed；run_tests.py 23/23；三样本 not_dup==有效线数==聚合物料数。")
     For i = LBound(arr) To UBound(arr)
         lines.Add CStr(arr(i))
     Next i

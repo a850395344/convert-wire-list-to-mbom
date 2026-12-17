@@ -387,6 +387,9 @@ Public Function EX_Render(ByVal result As Object) As Object
         win.DisplayGridlines = False
     Next win
     Err.Clear
+    ' 生成后把活动单元格与滚动条定位到首行附近（A2），避免受上次人工浏览状态影响
+    On Error Resume Next
+    Application.Goto ws.Range("A2"), 1
     On Error GoTo EX_Fail
 
     out("ok") = True

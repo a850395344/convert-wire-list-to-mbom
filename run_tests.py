@@ -123,8 +123,8 @@ def main() -> int:
 
     # ---- 聚合
     agg = aggregate(rows, rules)
-    # 普通压接线复制到多个配置组时仅首次计入，与双绞大组一致；旧值 848 把 27 根普通压接线重复计数。
-    check("聚合数量合计 = 821（配置组复制不重复计数）", sum(b["数量"] for b in agg) == 821, str(sum(b["数量"] for b in agg)))
+    # 同一根物理线（_src 唯一）无论拆分/复制多少次，仅首次计入聚合；816 源行中 GB08JC 配置全 0 不输出，有效 815。
+    check("聚合数量合计 = 815（有效物理线不重复计数）", sum(b["数量"] for b in agg) == 815, str(sum(b["数量"] for b in agg)))
 
     # ---- 导出（用工程内 out/ 目录，避免系统临时目录权限问题）
     td = ROOT / "out" / "tmp_export"
