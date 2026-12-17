@@ -1,19 +1,74 @@
 # -*- coding: utf-8 -*-
-"""看板号编码：Wn + 项目编号5位 + 部位1位 + 流水5位。
+"""看板号编码：支持员工指定 W1/W2/W3 完整初始看板递增，或按规则生成占位码。
 
-- 规则来自 business_rules.kanban（pattern / 项目号来源 / 部位 / 流水起始）
-- 地址系统数据未提供时（address_data_present=false）生成占位码，并在校验里提示
-- 地址数据到位后：把 (level, key) -> code 写入 SQLite 表 kanban_address，这里通过 lookup 回调查表
+规则摘要（与 VBA macro/src/mCoding.bas 保持 100% 一致）：
+- 若调用方/首页提供了 W1/W2/W3 完整初始看板（kanban_starts={"1": ..., "2": ..., "3": ...}），
+  则按所填编号为起点逐个顺延递增（支持任意长度数字流水，保前导零且不溢出）。
+- 看板号 4：配置级总成看板，导线 MBOM 固定留 '-'。
+- 看板号 1：所有导线按回路号（图纸号）分配，同一回路号跨配置组严格共用同一 W1。
+- 看板号 2 / 看板号 3：
+  1) 普通单线（无焊点/无搭铁/无合压）：仅 W1（W2/W3='-'）。
+  2) 同孔位合压单线（apply_crimp 标记 _crimp_key）：保留真实端子，同合压组共用一个 W2。
+  3) 纯双绞线（无焊点）：按 TW 组各给一个 W2（W3='-'）。
+  4) 搭铁单线 / 纯并头搭铁线（无压接点）：整组共用一个 W2（W3='-'）。
+  5) 压接搭铁线（含压接点 + 搭铁点，“先压接点，最后再搭铁”）：
+     各单焊点侧按 WELD|焊点|成员 分配 W2（过桥/纯搭铁分支 W2='-'），整组共用一个 W3。
+  6) 简单单焊点压接线（仅 1 个压接点且无过桥，与线径无关）：整组共用一个 W2（W3='-'）。
+  7) 多焊点/含过桥压接大组：过桥线两边的单焊点压接线各给一个 W2（按 WELD|焊点|成员 跨配置复用），
+     过桥线本身不填 W2（'-'），整组共用一个 W3。
+  8) 双绞压接线大组：各 TW 双绞线按 TW|组号|成员 分配 W2（相同组合跨配置严格复用同一 W2），
+     非 TW 且不在 TW 焊点上的单焊点分支按 WELD 分配 W2，过桥/直接并入 TW 焊点的分支 W2='-'，
+     整组共用一个 W3。
+  9) 屏蔽线 / 屏蔽层引线 / 铝线 / 天线 / 气囊总成：整组共用一个 W2（W3='-'）。
+  10) 点位表显式指定焊点 level="2"/"3" 时优先覆盖自动分级。
 """
 from __future__ import annotations
 
 import collections
 
 from .models import Issue
-from .rules import category, cfg_text, grouped_categories
+from .rules import category
 from .transform import group_key
 
 NULL = "-"
+
+
+def parse_kanban_start(level: str, raw: str) -> tuple[str, str]:
+    """解析完整初始看板号，返回 (前缀, 尾部数字流水串)；不合法则抛 ValueError。"""
+    lv = str(level).strip()
+    s = str(raw or "").strip().upper()
+    if not s:
+        raise ValueError("请填写 W%s 完整初始看板号（如 W%sT09Y1100001）" % (lv, lv))
+    expected = "W" + lv
+    if not s.startswith(expected):
+        raise ValueError("W%s 初始看板必须以 %s 开头（如 %sT09Y1100001），当前为：%s"
+                         % (lv, expected, expected, s))
+    pos = len(s)
+    while pos > 2 and "0" <= s[pos - 1] <= "9":
+        pos -= 1
+    digits = s[pos:]
+    if not digits:
+        raise ValueError("W%s 初始看板必须以数字流水号结尾（如 %sT09Y1100001），当前为：%s"
+                         % (lv, expected, s))
+    return s[:pos], digits
+
+
+def _inc_digits(digits: str) -> str:
+    """十进制字符串加 1，保持前导零宽度，支持任意位数不溢出。"""
+    chars = list(digits)
+    carry = 1
+    for i in range(len(chars) - 1, -1, -1):
+        d = (ord(chars[i]) - 48) + carry
+        if d >= 10:
+            chars[i] = "0"
+            carry = 1
+        else:
+            chars[i] = chr(48 + d)
+            carry = 0
+            break
+    if carry:
+        chars.insert(0, "1")
+    return "".join(chars)
 
 
 def _project_code(meta: dict, kanban: dict) -> str:
@@ -31,20 +86,39 @@ def _project_code(meta: dict, kanban: dict) -> str:
     return str(rule.get("fallback", "00000"))
 
 
-def _max_gauge(rows: list[dict]) -> float:
-    best = 0.0
+def _weld_parts(r: dict) -> list[str]:
+    raw = str(r.get("焊点代号", "") or "")
+    out: list[str] = []
+    for p in raw.split("&"):
+        s = p.strip().upper()
+        if s and s != NULL:
+            out.append(s)
+    return out
+
+
+def _member_sig(rows: list[dict]) -> str:
+    return ",".join(sorted({str(r.get("图纸号", "") or "") for r in rows}))
+
+
+def _explicit_levels(rows: list[dict], points) -> set[str]:
+    found: set[str] = set()
+    if points is None or not getattr(points, "weld", None):
+        return found
     for r in rows:
-        try:
-            best = max(best, float(str(r.get("规格", "0"))))
-        except ValueError:
-            continue
-    return best
+        for c in _weld_parts(r):
+            info = points.weld.get(c)
+            if info:
+                lv = str(info.get("level") or "").strip()
+                if lv in ("2", "3"):
+                    found.add(lv)
+    return found
 
 
 class KanbanCoder:
     """给输出行填看板号 1~3（看板4 是配置级，不做）。"""
 
-    def __init__(self, rules: dict, meta: dict, lookup=None, points=None):
+    def __init__(self, rules: dict, meta: dict, lookup=None, points=None,
+                 kanban_starts: dict[str, str] | None = None):
         self.rules = rules
         self.meta = meta
         self.kanban = rules.get("kanban", {})
@@ -54,9 +128,18 @@ class KanbanCoder:
         self.area = str(self.kanban.get("area_default", "1"))
         self.start = int(self.kanban.get("seq_start", 1))
         self.pattern = str(self.kanban.get("code_pattern", "W{level}{project}{area}{seq:05d}"))
-        self.complex_rule = rules.get("complex_weld", {})
+        self.complex_rule = rules.get("complex_weld", {}) or {}
         self.levels: dict[str, dict[str, str]] = {k: {} for k in ("1", "2", "3")}
         self._seq = {k: self.start for k in ("1", "2", "3")}
+        self._start_prefix: dict[str, str] = {}
+        self._start_cur: dict[str, str] = {}
+        if kanban_starts:
+            for lv in ("1", "2", "3"):
+                raw = kanban_starts.get(lv) or kanban_starts.get("W" + lv)
+                if raw is not None and str(raw).strip():
+                    pfx, digs = parse_kanban_start(lv, str(raw))
+                    self._start_prefix[lv] = pfx
+                    self._start_cur[lv] = digs
         self.placeholder_used = False
 
     # ---- 编码
@@ -71,7 +154,11 @@ class KanbanCoder:
             except Exception:
                 code = None
         if not code:
-            if self.kanban.get("address_data_present"):
+            if level in self._start_cur:
+                cur = self._start_cur[level]
+                code = self._start_prefix[level] + cur
+                self._start_cur[level] = _inc_digits(cur)
+            elif self.kanban.get("address_data_present"):
                 code = NULL  # 地址数据声明存在但没查到：留空，由校验提示
             else:
                 self.placeholder_used = True
@@ -82,57 +169,168 @@ class KanbanCoder:
         cache[key] = code
         return code
 
-    # ---- 复杂度
-    def _is_complex(self, rows: list[dict]) -> bool:
-        cats = set(self.complex_rule.get("contains_categories", []))
-        min_g = float(self.complex_rule.get("min_gauge", 2.5))
-        if any(category(r.get("材料名称", ""), self.rules) in cats for r in rows):
-            return True
-        return _max_gauge(rows) >= min_g
+    # ---- 各单焊点侧子组件 W2 分配（过桥/无焊点/排除焊点留 '-'）
+    def _assign_weld_sides_w2(self, rs: list[dict], exclude_welds: set[str] | None = None) -> None:
+        excl = exclude_welds or set()
+        by_weld: dict[str, list[dict]] = collections.OrderedDict()
+        for r in rs:
+            wp = _weld_parts(r)
+            if len(wp) == 1 and wp[0] not in excl:
+                by_weld.setdefault(wp[0], []).append(r)
+            else:
+                r["看板号2"] = NULL
+        for w, wrs in by_weld.items():
+            w2 = self._code("2", "WELD|%s|%s" % (w, _member_sig(wrs)))
+            for r in wrs:
+                r["看板号2"] = w2
 
     # ---- 主入口
     def assign(self, rows: list[dict]) -> list[Issue]:
-        grouped = grouped_categories(self.rules)
-        by_group: dict[tuple, list[dict]] = collections.defaultdict(list)
-        # 看板 4：业务明确“不用考虑”，保留列位但不再生成
-
+        by_group: dict[tuple, list[dict]] = collections.OrderedDict()
+        pure_tw: dict[str, list[dict]] = collections.OrderedDict()
+        crimp_singles: dict[str, list[dict]] = collections.OrderedDict()
+        units: list[tuple[str, object]] = []
         by_code: dict[str, str] = {}
+
+        # 第一遍：按输出行从上到下顺序分配 W1，并记录所有分组/双绞/合压单元的首次出现顺序
         for r in rows:
-            g = group_key(r, self.rules)
-            if g is not None:
-                by_group[g].append(r)
             code = str(r.get("图纸号", ""))
             if code not in by_code:
                 by_code[code] = self._code("1", code)
             r["看板号1"] = by_code[code]
-
-        for g, rs in by_group.items():
-            cat = category(rs[0].get("材料名称", ""), self.rules)
-            level2 = self._code("2", "|".join(map(str, g)))
-            # 点位表显式给了看板级别 → 优先；否则按复杂焊点规则自动判
-            explicit = []
-            if self.points is not None:
-                for r in rs:
-                    for c in str(r.get("焊点代号", "") or "").split("&"):
-                        c = c.strip().upper()
-                        info = self.points.weld.get(c) if c and c != NULL else None
-                        if info and str(info.get("level") or "") in ("2", "3"):
-                            explicit.append(str(info["level"]))
-            if explicit:
-                level3 = self._code("3", "|".join(map(str, g))) if "3" in explicit else NULL
+            r["看板号2"] = NULL
+            r["看板号3"] = NULL
+            r["看板号4"] = NULL
+            g = group_key(r, self.rules)
+            if g is not None:
+                if g not in by_group:
+                    by_group[g] = []
+                    units.append(("G", g))
+                by_group[g].append(r)
             else:
-                level3 = self._code("3", "|".join(map(str, g))) if self._is_complex(rs) else NULL
-            for r in rs:
-                r["看板号2"] = level2
-                r["看板号3"] = level3
-                r["看板号4"] = NULL
+                cat = category(r.get("材料名称", ""), self.rules)
+                if cat == "双绞线":
+                    tw = str(r.get("_tw") or r.get("备注") or "").strip()
+                    if tw and tw != NULL:
+                        if tw not in pure_tw:
+                            pure_tw[tw] = []
+                            units.append(("TW", tw))
+                        pure_tw[tw].append(r)
+                else:
+                    ck = str(r.get("_crimp_key") or "").strip()
+                    if ck:
+                        if ck not in crimp_singles:
+                            crimp_singles[ck] = []
+                            units.append(("CRIMP", ck))
+                        crimp_singles[ck].append(r)
 
-        # 单线/双绞线：只有看板1，其余留 '-'
-        for r in rows:
-            if category(r.get("材料名称", ""), self.rules) not in grouped:
-                r["看板号2"] = NULL
-                r["看板号3"] = NULL
-                r["看板号4"] = NULL
+        # 第二遍：严格按 MBOM 从上到下首次出现顺序分配 W2 / W3（首条 W2/W3 即等于首页填写的初始看板）
+        ground_cats = set(
+            (self.rules.get("ground_grouping") or {}).get(
+                "material_categories", ["搭铁单线", "压接搭铁线", "并头搭铁线"]
+            )
+        )
+        bridge_is_complex = bool(self.complex_rule.get("bridge_is_complex", True))
+
+        for kind, ukey in units:
+            if kind == "TW":
+                trs = pure_tw[ukey]
+                w2 = self._code("2", "TW|%s|%s" % (ukey, _member_sig(trs)))
+                for r in trs:
+                    r["看板号2"] = w2
+                continue
+            if kind == "CRIMP":
+                crs = crimp_singles[ukey]
+                w2 = self._code("2", str(ukey))
+                for r in crs:
+                    r["看板号2"] = w2
+                continue
+            g = ukey
+            rs = by_group[g]
+            gcat = str(g[0])
+            g_cache = "|".join(map(str, g))
+            explicit = _explicit_levels(rs, self.points)
+            welds: set[str] = set()
+            has_bridge = False
+            for r in rs:
+                wp = _weld_parts(r)
+                if len(wp) >= 2:
+                    has_bridge = True
+                for w in wp:
+                    welds.add(w)
+
+            if gcat == "双绞压接线":
+                need_w3 = ("3" in explicit) if explicit else True
+                tw_buckets: dict[str, list[dict]] = collections.OrderedDict()
+                other: list[dict] = []
+                for r in rs:
+                    tw = str(r.get("_tw") or "").strip()
+                    if tw and tw != NULL:
+                        tw_buckets.setdefault(tw, []).append(r)
+                    else:
+                        other.append(r)
+                tw_welds: set[str] = set()
+                for tw, trs in tw_buckets.items():
+                    w2 = self._code("2", "TW|%s|%s" % (tw, _member_sig(trs)))
+                    for r in trs:
+                        r["看板号2"] = w2
+                        wp = _weld_parts(r)
+                        if len(wp) == 1:
+                            tw_welds.add(wp[0])
+                if other:
+                    self._assign_weld_sides_w2(other, exclude_welds=tw_welds)
+                if need_w3:
+                    w3 = self._code("3", g_cache)
+                    for r in rs:
+                        r["看板号3"] = w3
+                else:
+                    if any(r["看板号2"] == NULL for r in rs):
+                        fb = self._code("2", g_cache)
+                        for r in rs:
+                            if r["看板号2"] == NULL:
+                                r["看板号2"] = fb
+
+            elif (gcat == "搭铁" or gcat in ground_cats) and welds:
+                # 压接搭铁：先压接点（各单焊点侧 W2），最后再搭铁（整组 W3）
+                need_w3 = ("3" in explicit) if explicit else True
+                self._assign_weld_sides_w2(rs)
+                if need_w3:
+                    w3 = self._code("3", g_cache)
+                    for r in rs:
+                        r["看板号3"] = w3
+                else:
+                    if any(r["看板号2"] == NULL for r in rs):
+                        fb = self._code("2", g_cache)
+                        for r in rs:
+                            if r["看板号2"] == NULL:
+                                r["看板号2"] = fb
+
+            elif gcat == "压接线":
+                is_multi_weld = (len(welds) >= 2) or (bridge_is_complex and has_bridge)
+                need_w3 = ("3" in explicit) if explicit else is_multi_weld
+                if need_w3:
+                    if is_multi_weld:
+                        self._assign_weld_sides_w2(rs)
+                    else:
+                        w2 = self._code("2", g_cache)
+                        for r in rs:
+                            r["看板号2"] = w2
+                    w3 = self._code("3", g_cache)
+                    for r in rs:
+                        r["看板号3"] = w3
+                else:
+                    w2 = self._code("2", g_cache)
+                    for r in rs:
+                        r["看板号2"] = w2
+
+            else:
+                # 搭铁单线 / 纯并头搭铁线 / 屏蔽线 / 屏蔽层引线 / 铝线 / 天线 / 气囊总成：整组 W2
+                need_w3 = ("3" in explicit) if explicit else False
+                w2 = self._code("2", g_cache)
+                w3 = self._code("3", g_cache) if need_w3 else NULL
+                for r in rs:
+                    r["看板号2"] = w2
+                    r["看板号3"] = w3
 
         issues: list[Issue] = []
         if self.placeholder_used:

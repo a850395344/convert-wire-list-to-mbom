@@ -1,5 +1,5 @@
 {
-  "$comment": "线表模板：描述一种回路表的表头位置、列名、变体列。新增项目 = 复制一份改这里，不用改代码。",
+  "$comment": "线表模板：描述一种回路表的表头位置、列名、配置列。新增项目 = 复制一份改这里，不用改代码。",
   "id": "f57a_wirelist",
   "name": "捷翼回路表（F57A 地板线束模板）",
   "version": "1.0",
@@ -64,7 +64,7 @@
   "skip_rows": {
     "comment": "整行都为空/'-' 的行跳过"
   },
-  "comment": "表头行 header_row、变体列 start_col 均按 1 开始计数。新增模板只需改 header_row / variants / 名称映射。",
+  "comment": "表头行 header_row、配置列 start_col 均按 1 开始计数。新增模板只需改 header_row / variants / 名称映射。",
   "reader_engine": "openpyxl",
   "reader_engine_comment": "openpyxl（默认，保留合并单元格）或 pandas（大文件更快）"
 }

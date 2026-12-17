@@ -196,9 +196,10 @@ Private Function CFG_Rules() As Variant
     v22.Add "level4_note", "看板4 是“这个配置的”配置级，不属于导线 MBOM；导线只看板 1~3，不做 4"
     v1.Add "kanban", v22
     Set v25 = NewDict()
-    v25.Add "contains_categories", Array("双绞压接线", "屏蔽线", "屏蔽层引线")
-    v25.Add "min_gauge", 2.5
-    v25.Add "comment", "复杂焊点判据（对应看板3）"
+    v25.Add "contains_categories", Array("双绞压接线", "压接搭铁线")
+    v25.Add "bridge_is_complex", True
+    v25.Add "min_gauge", Null
+    v25.Add "comment", "复杂焊点判据（对应看板3）：双绞压接大组、含过桥多焊点压接大组、压接搭铁组；与线径大小无关"
     v1.Add "complex_weld", v25
     Set v26 = NewDict()
     Set v27 = NewDict()
@@ -432,7 +433,7 @@ Private Function CFG_Templates() As Variant
     Set v23 = NewDict()
     v23.Add "comment", "整行都为空/'-' 的行跳过"
     v15.Add "skip_rows", v23
-    v15.Add "comment", "表头行 header_row、变体列 start_col 均按 1 开始计数。新增模板只需改 header_row / variants / 名称映射。"
+    v15.Add "comment", "表头行 header_row、配置列 start_col 均按 1 开始计数。新增模板只需改 header_row / variants / 名称映射。"
     v15.Add "reader_engine", "openpyxl"
     v15.Add "reader_engine_comment", "openpyxl（默认，保留合并单元格）或 pandas（大文件更快）"
     v1.Add "f57a_wirelist", v15

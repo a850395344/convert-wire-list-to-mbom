@@ -258,6 +258,9 @@ End Function
 Private Function EB_StatsNew() As Object
     Dim stats As Object
     Set stats = NewDict()
+    stats.Add "客户号已填", 0&
+    stats.Add "客户号Jetty已填", 0&
+    stats.Add "客户号Jetty缺失", 0&
     stats.Add "压接端端子已填", 0&
     stats.Add "压接端端子缺失", 0&
     stats.Add "连接器端子Jetty已填", 0&
@@ -365,23 +368,156 @@ Private Function EB_UniqueTerminal(ByVal maps As Object, ByVal term As String) A
     If hasFirst And uniq.Count = 1 Then Set EB_UniqueTerminal = firstRec
 End Function
 
+Private Function EB_Cancelled(ByVal src As String) As Object
+    Dim d As Object
+    Set d = NewDict()
+    d.Add "ok", False
+    d.Add "cancelled", True
+    d.Add "source", src
+    d.Add "error", "已取消选择 EBOM 工作表。"
+    Set EB_Cancelled = d
+End Function
+
+Private Function EB_IsAsciiDigits(ByVal s As String) As Boolean
+    Dim i As Long, ch As Integer
+    If Len(s) = 0 Then Exit Function
+    For i = 1 To Len(s)
+        ch = AscW(Mid$(s, i, 1))
+        If ch < 48 Or ch > 57 Then Exit Function
+    Next i
+    EB_IsAsciiDigits = True
+End Function
+
+' 检测单元格值是否为 A 型配置矩阵的选用信号（X / √ / ✓ / Y / 是 / ● / 正数字）。
+Private Function EB_SignalValue(ByVal v As Variant) As Boolean
+    Dim t As Long, s As String
+    If IsError(v) Or IsEmpty(v) Or IsNull(v) Or IsArray(v) Or IsObject(v) Then Exit Function
+    t = VarType(v)
+    If t = vbBoolean Then Exit Function
+    If t = vbDouble Or t = vbSingle Or t = vbCurrency Or t = vbDecimal _
+       Or t = vbLong Or t = vbInteger Or t = vbByte Or t = 20 Then
+        EB_SignalValue = (CDbl(v) > 0#)
+        Exit Function
+    End If
+    s = UCase$(EB_SafeText(v))
+    If s = "X" Or s = ChrW(&H221A) Or s = ChrW(&H2713) Or s = "Y" Or s = "是" Or s = ChrW(&H25CF) Then
+        EB_SignalValue = True
+    End If
+End Function
+
+Private Function EB_IsWirePart(ByVal part As String) As Boolean
+    Dim u As String
+    u = UCase$(EB_Strip(part))
+    Select Case u
+        Case "电线", "导线", "WIRE", "屏蔽线", "SHIELD WIRE", "双绞线", "铝线", "总成", "ZC"
+            EB_IsWirePart = True
+    End Select
+End Function
+
+Private Function EB_SplitCircuits(ByVal raw As String) As Collection
+    Dim s As String, parts As Variant, i As Long, tok As String, out As Collection
+    Set out = New Collection
+    s = EB_Strip(raw)
+    If Len(s) = 0 Then
+        Set EB_SplitCircuits = out
+        Exit Function
+    End If
+    s = Replace(s, ",", "/")
+    s = Replace(s, "，", "/")
+    s = Replace(s, "、", "/")
+    s = Replace(s, ";", "/")
+    s = Replace(s, "；", "/")
+    parts = Split(s, "/")
+    For i = LBound(parts) To UBound(parts)
+        tok = EB_Strip(CStr(parts(i)))
+        If Len(tok) > 0 Then out.Add tok
+    Next i
+    Set EB_SplitCircuits = out
+End Function
+
+Private Function EB_PromptSheet(ByVal wb As Object, ByVal fileName As String, ByRef cancelled As Boolean) As Long
+    Dim nSheets As Long, i As Long, recIdx As Long
+    Dim names() As String, nm As String, nmU As String
+    Dim msg As String, ans As String, idx As Long, oldScr As Boolean
+    cancelled = False
+    nSheets = CLng(wb.Worksheets.Count)
+    ReDim names(0 To nSheets - 1)
+    recIdx = 0
+    For i = 0 To nSheets - 1
+        nm = CStr(wb.Worksheets(i + 1).Name)
+        names(i) = nm
+        nmU = UCase$(nm)
+        If recIdx = 0 Then
+            If InStr(1, nmU, "EBOM", vbBinaryCompare) > 0 Or InStr(1, nmU, "汇总", vbBinaryCompare) > 0 Or InStr(1, nmU, "总表", vbBinaryCompare) > 0 Then
+                recIdx = i
+            End If
+        End If
+    Next i
+
+    msg = "检测到该 EBOM 工作簿共有 " & CStr(nSheets) & " 个工作表，请输入要导入的工作表序号（或完整表名）：" & vbLf & vbLf
+    For i = 0 To nSheets - 1
+        msg = msg & CStr(i + 1) & ". " & names(i)
+        If i = recIdx Then msg = msg & "  [推荐]"
+        msg = msg & vbLf
+    Next i
+    msg = msg & vbLf & "提示：直接确定使用默认推荐序号，点击“取消”中止导入。"
+    oldScr = Application.ScreenUpdating
+    Application.ScreenUpdating = True
+    Do
+        ans = InputBox(msg, "选择 EBOM 工作表", CStr(recIdx + 1))
+        If StrPtr(ans) = 0 Then
+            cancelled = True
+            Application.ScreenUpdating = oldScr
+            Exit Function
+        End If
+        ans = EB_Strip(ans)
+        If Len(ans) = 0 Then
+            cancelled = True
+            Application.ScreenUpdating = oldScr
+            Exit Function
+        End If
+        If EB_IsAsciiDigits(ans) Then
+            idx = CLng(Val(ans))
+            If idx >= 1 And idx <= nSheets Then
+                Application.ScreenUpdating = oldScr
+                EB_PromptSheet = idx
+                Exit Function
+            End If
+        End If
+        For i = 0 To nSheets - 1
+            If StrComp(names(i), ans, vbTextCompare) = 0 Then
+                Application.ScreenUpdating = oldScr
+                EB_PromptSheet = i + 1
+                Exit Function
+            End If
+        Next i
+        MsgBox "未找到序号或名称为“" & ans & "”的工作表，请输入 1~" & CStr(nSheets) & " 之间的序号或准确表名。", vbExclamation, "选择 EBOM 工作表"
+    Loop
+End Function
+
 ' ================================================================ EB_Load
-' 读取 EBOM 工作簿，只读首个工作表、只读 A..W 列（1..23）。
-' 成功：{ok:True, rows, terminal_by_point, terminal_by_pair, seal_by_pair, process_by_point, source, error:""}
+' 读取 EBOM 工作簿；支持多工作表手动选择及 A 型（横向配置矩阵）/ B 型（纵向模块堆叠）双格式。
+' 成功：{ok:True, cancelled:False, sheetName, formatType, rows, terminal_by_point, terminal_by_pair,
+'       seal_by_pair, process_by_point, wire_by_circuit, wire_by_spn, wire_by_mc, source, error:""}
 ' 失败：{ok:False, error:"中文错误..."}，不抛异常、不弹 MsgBox。
-Public Function EB_Load(ByVal pathText As String) As Object
+Public Function EB_Load(ByVal pathText As String, Optional ByVal sheetNameArg As String = "", Optional ByVal allowPrompt As Boolean = False) As Object
     Dim fso As Object, wb As Object, ws As Object
     Dim stage As String, fileName As String
     Dim res As Object
-    Dim lastRow As Long, hdrRows As Long, r As Long, c As Long
+    Dim lastRow As Long, lastCol As Long, hdrRows As Long, hdrRowIdx As Long, r As Long, c As Long
     Dim hdrVals As Variant, vals As Variant
-    Dim header() As String, t(1 To 23) As String
+    Dim header() As String, t() As String
     Dim headerFound As Boolean, hasPart As Boolean, hasDraw As Boolean
     Dim s As String, nonempty As Boolean
     Dim c_part As Long, c_draw As Long, c_jetty As Long, c_spn As Long, c_supplier As Long
+    Dim c_cust As Long, c_spec As Long, c_cfg As Long
     Dim terminal_by_point As Object, terminal_by_pair As Object, seal_by_pair As Object, process_by_point As Object
-    Dim draw As String, part As String, v As Variant
-    Dim rec As Object, p As Object
+    Dim wire_by_circuit As Object, wire_by_spn As Object, wire_by_mc As Object
+    Dim draw As String, drawRaw As String, part As String, partU As String
+    Dim jetty As String, spn As String, supplier As String, cust As String, spec As String, custVal As String
+    Dim rec As Object, p As Object, wrec As Object
+    Dim fmtA As Boolean, tok As Variant, toks As Collection, kn As String, sn As String, mn As String
+    Dim wsIdx As Long, cancelled As Boolean, matchedWs As Object
     Dim eDesc As String
     Dim oldAlerts As Boolean
 
@@ -412,114 +548,238 @@ Public Function EB_Load(ByVal pathText As String) As Object
         Set res = EB_Fail("EBOM 打开失败：" & fileName & vbLf & "文件不是有效的 .xlsx/.xlsm 工作簿。")
         GoTo Done
     End If
-    Set ws = wb.Worksheets(1)
 
-    ' 已用区域末行；读取范围始终从 A1 起，保证前 10 行窗口与 Python 一致。
-    lastRow = 10
+    Set ws = Nothing
+    If Len(sheetNameArg) > 0 Then
+        For Each matchedWs In wb.Worksheets
+            If StrComp(CStr(matchedWs.Name), sheetNameArg, vbTextCompare) = 0 Then
+                Set ws = matchedWs
+                Exit For
+            End If
+        Next matchedWs
+    End If
+    If ws Is Nothing Then
+        If allowPrompt And CLng(wb.Worksheets.Count) > 1 Then
+            wsIdx = EB_PromptSheet(wb, fileName, cancelled)
+            If cancelled Or wsIdx < 1 Then
+                Set res = EB_Cancelled(pathText)
+                GoTo Done
+            End If
+            Set ws = wb.Worksheets(wsIdx)
+        Else
+            Set ws = wb.Worksheets(1)
+        End If
+    End If
+
+    ' 已用区域末行/末列；表头扫描固定从 A1 起，前 15 行、至少 23 列以兼容 A 型配置矩阵。
+    lastRow = 15
+    lastCol = 23
     On Error Resume Next
     lastRow = CLng(ws.UsedRange.Row) + CLng(ws.UsedRange.Rows.Count) - 1
     If Err.Number <> 0 Then
         Err.Clear
-        lastRow = 10
+        lastRow = 15
+    End If
+    lastCol = CLng(ws.UsedRange.Column) + CLng(ws.UsedRange.Columns.Count) - 1
+    If Err.Number <> 0 Then
+        Err.Clear
+        lastCol = 23
     End If
     On Error GoTo EH
     If lastRow < 1 Then lastRow = 1
+    If lastCol < 23 Then lastCol = 23
+    If lastCol > 256 Then lastCol = 256
 
     hdrRows = lastRow
-    If hdrRows > 10 Then hdrRows = 10
-    ReDim header(1 To 23)
-    hdrVals = ws.Range(ws.Cells(1, 1), ws.Cells(hdrRows, 23)).Value
+    If hdrRows > 15 Then hdrRows = 15
+    ReDim header(1 To lastCol)
+    ReDim t(1 To lastCol)
+    hdrVals = ws.Range(ws.Cells(1, 1), ws.Cells(hdrRows, lastCol)).Value
     headerFound = False
+    hdrRowIdx = 0
     For r = 1 To hdrRows
         hasPart = False
         hasDraw = False
-        For c = 1 To 23
+        For c = 1 To lastCol
             s = EB_SafeText(hdrVals(r, c))
-            If InStr(1, s, "材料名称", vbBinaryCompare) > 0 And InStr(1, s, "Part Name", vbBinaryCompare) > 0 Then hasPart = True
-            If InStr(1, s, "图纸号", vbBinaryCompare) > 0 And InStr(1, s, "Drawing ID", vbBinaryCompare) > 0 Then hasDraw = True
+            If InStr(1, s, "材料名称", vbBinaryCompare) > 0 Or InStr(1, s, "Part Name", vbBinaryCompare) > 0 Then hasPart = True
+            If InStr(1, s, "图纸号", vbBinaryCompare) > 0 Or InStr(1, s, "Drawing ID", vbBinaryCompare) > 0 Then hasDraw = True
         Next c
         If hasPart And hasDraw Then
             headerFound = True
-            For c = 1 To 23
+            hdrRowIdx = r
+            For c = 1 To lastCol
                 header(c) = EB_SafeText(hdrVals(r, c))
             Next c
             Exit For
         End If
     Next r
     If Not headerFound Then
-        Set res = EB_Fail("EBOM 没找到表头：需要「材料名称/Part Name」「图纸号/Drawing ID」列，且表头在前 10 行内。")
+        Set res = EB_Fail("EBOM 没找到表头：需要「材料名称/Part Name」「图纸号/Drawing ID」列，且表头在前 15 行内。")
         GoTo Done
     End If
 
     c_part = EB_FindCol(header, "材料名称", "Part Name")
+    If c_part < 0 Then c_part = EB_FindCol(header, "材料名称")
+    If c_part < 0 Then c_part = EB_FindCol(header, "Part Name")
+
     c_draw = EB_FindCol(header, "图纸号", "Drawing ID")
-    c_jetty = EB_FindCol(header, "捷翼号", "Jetty No.", "生产")
-    c_spn = EB_FindCol(header, "厂家号", "SPN", "生产")
-    c_supplier = EB_FindCol(header, "厂家", "Supplier", "生产")
+    If c_draw < 0 Then c_draw = EB_FindCol(header, "图纸号")
+    If c_draw < 0 Then c_draw = EB_FindCol(header, "Drawing ID")
+
+    c_jetty = EB_FindCol(header, "捷翼号", "生产", True)
+    If c_jetty < 0 Then c_jetty = EB_FindCol(header, "Jetty", "生产", True)
+    If c_jetty < 0 Then c_jetty = EB_FindCol(header, "捷翼号", , True)
+
+    c_spn = EB_FindCol(header, "厂家号", "生产", True)
+    If c_spn < 0 Then c_spn = EB_FindCol(header, "SPN", "生产", True)
+    If c_spn < 0 Then c_spn = EB_FindCol(header, "厂家号", , True)
+
+    c_supplier = EB_FindCol(header, "厂家", "生产", True)
+    If c_supplier < 0 Then c_supplier = EB_FindCol(header, "Supplier", "生产", True)
+    If c_supplier < 0 Then c_supplier = EB_FindCol(header, "厂家", , True)
+
+    c_cust = EB_FindCol(header, "顾客号")
+    If c_cust < 0 Then c_cust = EB_FindCol(header, "Customer Part No")
+
+    c_spec = EB_FindCol(header, "规格")
+    If c_spec < 0 Then c_spec = EB_FindCol(header, "Spec")
+
+    c_cfg = EB_FindCol(header, "配置")
+
     If c_part < 0 Or c_draw < 0 Or c_jetty < 0 Or c_spn < 0 Then
         Set res = EB_Fail("EBOM 缺少生产列：需要「捷翼号/Jetty No.(生产)」「厂家号/SPN(生产）」和「材料名称/Part Name」「图纸号/Drawing ID」。")
         GoTo Done
     End If
-    ' Python 里 col() 未找到为 -1，row[-1] 即最后一列 W。
-    If c_supplier < 1 Then c_supplier = 23
 
     Set terminal_by_point = NewDict()
     Set terminal_by_pair = NewDict()
     Set seal_by_pair = NewDict()
     Set process_by_point = NewDict()
+    Set wire_by_circuit = NewDict()
+    Set wire_by_spn = NewDict()
+    Set wire_by_mc = NewDict()
     Set res = NewDict()
     res.Add "ok", True
+    res.Add "cancelled", False
+    res.Add "sheetName", CStr(ws.Name)
+    res.Add "formatType", "B"
     res.Add "rows", 0&
     res.Add "terminal_by_point", terminal_by_point
     res.Add "terminal_by_pair", terminal_by_pair
     res.Add "seal_by_pair", seal_by_pair
     res.Add "process_by_point", process_by_point
+    res.Add "wire_by_circuit", wire_by_circuit
+    res.Add "wire_by_spn", wire_by_spn
+    res.Add "wire_by_mc", wire_by_mc
     res.Add "source", pathText
     res.Add "error", ""
 
-    vals = ws.Range(ws.Cells(1, 1), ws.Cells(lastRow, 23)).Value
-    For r = 1 To UBound(vals, 1)
-        nonempty = False
-        For c = 1 To 23
-            t(c) = EB_SafeText(vals(r, c))
-            If Len(t(c)) > 0 Then nonempty = True
-        Next c
-        If Not nonempty Then GoTo NextRow
-        If t(c_part) = header(c_part) And t(c_draw) = header(c_draw) Then GoTo NextRow
-        draw = EB_NormVal(t(c_draw))
-        If Len(draw) = 0 Or draw = EB_NULL Then GoTo NextRow
+    fmtA = False
+    If lastRow > hdrRowIdx Then
+        vals = ws.Range(ws.Cells(1, 1), ws.Cells(lastRow, lastCol)).Value
+        For r = hdrRowIdx + 1 To UBound(vals, 1)
+            nonempty = False
+            For c = 1 To lastCol
+                t(c) = EB_SafeText(vals(r, c))
+                If Len(t(c)) > 0 Then nonempty = True
+            Next c
+            If Not nonempty Then GoTo NextRow
 
-        part = t(c_part)
-        Set rec = NewDict()
-        rec.Add "draw", t(c_draw)
-        rec.Add "part", part
-        rec.Add "jetty", t(c_jetty)
-        rec.Add "spn", t(c_spn)
-        rec.Add "supplier", t(c_supplier)
-        res("rows") = CLng(res("rows")) + 1
-
-        If part = "端子" Then
-            If Not terminal_by_point.Exists(draw) Then terminal_by_point.Add draw, rec
-            Set terminal_by_pair(EB_PairKey(draw, EB_NormVal(t(c_spn)))) = rec
-            Set terminal_by_pair(EB_PairKey(draw, EB_NormVal(t(c_jetty)))) = rec
-        ElseIf part = "防水塞" Then
-            Set seal_by_pair(EB_PairKey(draw, EB_NormVal(t(c_spn)))) = rec
-        ElseIf part = "收缩管" Or part = "胶带" Then
-            If Not process_by_point.Exists(draw) Then
-                Set p = NewDict()
-                p.Add "part", part
-                If part = "收缩管" Then
-                    p.Add "kind", "shrink"
-                Else
-                    p.Add "kind", "tape"
-                End If
-                p.Add "spn", t(c_spn)
-                p.Add "jetty", t(c_jetty)
-                process_by_point.Add draw, p
+            If Not fmtA And c_cfg >= 1 And lastCol > c_cfg Then
+                For c = c_cfg + 1 To lastCol
+                    If Len(header(c)) > 0 And EB_SignalValue(vals(r, c)) Then
+                        fmtA = True
+                        Exit For
+                    End If
+                Next c
             End If
-        End If
+
+            part = t(c_part)
+            drawRaw = t(c_draw)
+            If part = header(c_part) And drawRaw = header(c_draw) Then GoTo NextRow
+
+            jetty = t(c_jetty)
+            spn = t(c_spn)
+            If c_supplier >= 1 Then supplier = t(c_supplier) Else supplier = ""
+            If c_cust >= 1 Then cust = t(c_cust) Else cust = ""
+            If c_spec >= 1 Then spec = t(c_spec) Else spec = ""
+            draw = EB_NormVal(drawRaw)
+            partU = UCase$(part)
+
+            If EB_IsWirePart(part) And (Len(jetty) > 0 Or Len(spn) > 0 Or Len(cust) > 0) Then
+                res("rows") = CLng(res("rows")) + 1
+                If Len(cust) > 0 And cust <> EB_NULL And cust <> "/" Then
+                    custVal = cust
+                Else
+                    custVal = spn
+                End If
+                Set wrec = NewDict()
+                wrec.Add "part", part
+                wrec.Add "draw", drawRaw
+                wrec.Add "jetty", jetty
+                wrec.Add "spn", spn
+                wrec.Add "cust", custVal
+                wrec.Add "spec", spec
+
+                Set toks = EB_SplitCircuits(drawRaw)
+                For Each tok In toks
+                    kn = EB_NormVal(tok)
+                    If Len(kn) > 0 And kn <> EB_NULL Then
+                        If Not wire_by_circuit.Exists(kn) Then wire_by_circuit.Add kn, wrec
+                    End If
+                Next tok
+                sn = EB_NormVal(spn)
+                If Len(sn) > 0 And sn <> EB_NULL And sn <> "/" Then
+                    If Not wire_by_spn.Exists(sn) Then wire_by_spn.Add sn, wrec
+                End If
+                sn = EB_NormVal(cust)
+                If Len(sn) > 0 And sn <> EB_NULL And sn <> "/" Then
+                    If Not wire_by_spn.Exists(sn) Then wire_by_spn.Add sn, wrec
+                End If
+                If Len(spec) > 0 And (InStr(1, part, "屏蔽", vbBinaryCompare) > 0 Or InStr(1, partU, "SHIELD", vbBinaryCompare) > 0) Then
+                    mn = EB_NormVal(spec)
+                    If Len(mn) > 0 And mn <> EB_NULL Then
+                        If Not wire_by_mc.Exists(mn) Then wire_by_mc.Add mn, wrec
+                    End If
+                End If
+                GoTo NextRow
+            End If
+
+            If Len(draw) = 0 Or draw = EB_NULL Then GoTo NextRow
+
+            Set rec = NewDict()
+            rec.Add "draw", drawRaw
+            rec.Add "part", part
+            rec.Add "jetty", jetty
+            rec.Add "spn", spn
+            rec.Add "supplier", supplier
+            res("rows") = CLng(res("rows")) + 1
+
+            If part = "端子" Then
+                If Not terminal_by_point.Exists(draw) Then terminal_by_point.Add draw, rec
+                Set terminal_by_pair(EB_PairKey(draw, EB_NormVal(spn))) = rec
+                Set terminal_by_pair(EB_PairKey(draw, EB_NormVal(jetty))) = rec
+            ElseIf part = "防水塞" Then
+                Set seal_by_pair(EB_PairKey(draw, EB_NormVal(spn))) = rec
+            ElseIf part = "收缩管" Or part = "胶带" Then
+                If Not process_by_point.Exists(draw) Then
+                    Set p = NewDict()
+                    p.Add "part", part
+                    If part = "收缩管" Then
+                        p.Add "kind", "shrink"
+                    Else
+                        p.Add "kind", "tape"
+                    End If
+                    p.Add "spn", spn
+                    p.Add "jetty", jetty
+                    process_by_point.Add draw, p
+                End If
+            End If
 NextRow:
-    Next r
+        Next r
+    End If
+    If fmtA Then res("formatType") = "A" Else res("formatType") = "B"
 
 Done:
     On Error Resume Next
@@ -553,17 +813,23 @@ Private Function EB_IsOoxmlWorkbook(ByVal wb As Object) As Boolean
     If ff = 51 Or ff = 52 Or ff = 53 Or ff = 54 Or ff = 55 Or ff = 61 Then EB_IsOoxmlWorkbook = True
 End Function
 
-' 在表头数组中找第一个包含全部 needle 的列（1..23），找不到 -1。
-Private Function EB_FindCol(ByRef header() As String, ByVal a As String, Optional ByVal b As String = "", Optional ByVal c As String = "") As Long
-    Dim i As Long, s As String
+' 在表头数组中找包含全部 needle 的列，找不到 -1；rightmost=True 时返回最右匹配列（兼容 B 型双 Jetty 列）。
+Private Function EB_FindCol(ByRef header() As String, ByVal a As String, Optional ByVal b As String = "", Optional ByVal rightmost As Boolean = False) As Long
+    Dim i As Long, s As String, hit As Long
+    hit = -1
     For i = LBound(header) To UBound(header)
         s = header(i)
-        If InStr(1, s, a, vbBinaryCompare) > 0 And InStr(1, s, b, vbBinaryCompare) > 0 And InStr(1, s, c, vbBinaryCompare) > 0 Then
-            EB_FindCol = i
-            Exit Function
+        If InStr(1, s, a, vbBinaryCompare) > 0 Then
+            If Len(b) = 0 Or InStr(1, s, b, vbBinaryCompare) > 0 Then
+                hit = i
+                If Not rightmost Then
+                    EB_FindCol = hit
+                    Exit Function
+                End If
+            End If
         End If
     Next i
-    EB_FindCol = -1
+    EB_FindCol = hit
 End Function
 
 ' ================================================================ EB_EnrichRows
@@ -571,7 +837,11 @@ End Function
 Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object, ByVal maps As Object) As Object
     Dim stats As Object, row As Object, dirs As Object
     Dim terminal_by_point As Object, terminal_by_pair As Object, seal_by_pair As Object, process_by_point As Object
+    Dim wire_by_circuit As Object, wire_by_spn As Object, wire_by_mc As Object
     Dim sep As String
+    Dim circKey As String, custVal As String, custKey As String, mcKey As String
+    Dim w As Object, fillCust As String, custJettyVal As String, wJetty As String
+    Dim hasWireCirc As Boolean, hasWireSpn As Boolean
     Dim side As String, sideIdx As Long, point As String, term As String, jetty As String
     Dim seal As String, sealJetty As String, pk As String
     Dim t As Object, s As Object, p As Object, missRec As Object
@@ -591,8 +861,55 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
     Set terminal_by_pair = EB_MapPart(maps, "terminal_by_pair")
     Set seal_by_pair = EB_MapPart(maps, "seal_by_pair")
     Set process_by_point = EB_MapPart(maps, "process_by_point")
+    Set wire_by_circuit = EB_MapPart(maps, "wire_by_circuit")
+    Set wire_by_spn = EB_MapPart(maps, "wire_by_spn")
+    Set wire_by_mc = EB_MapPart(maps, "wire_by_mc")
+
+    If Not wire_by_circuit Is Nothing Then hasWireCirc = (wire_by_circuit.Count > 0)
+    If Not wire_by_spn Is Nothing Then hasWireSpn = (wire_by_spn.Count > 0)
 
     For Each row In rows
+        ' ---- 导线客户号与客户号Jetty码（回路号 -> 客户号 -> 屏蔽MC）
+        circKey = EB_NormVal(EB_ValOf(row, "图纸号"))
+        custVal = EB_TextOf(row, "客户号")
+        custKey = EB_NormVal(custVal)
+        mcKey = EB_NormVal(EB_ValOf(row, "_shield_mc"))
+        Set w = Nothing
+        If Not wire_by_circuit Is Nothing And Len(circKey) > 0 Then
+            If wire_by_circuit.Exists(circKey) Then Set w = wire_by_circuit(circKey)
+        End If
+        If w Is Nothing And Not wire_by_spn Is Nothing And Len(custKey) > 0 And custKey <> EB_NULL Then
+            If wire_by_spn.Exists(custKey) Then Set w = wire_by_spn(custKey)
+        End If
+        If w Is Nothing And Not wire_by_mc Is Nothing And Len(mcKey) > 0 And mcKey <> EB_NULL Then
+            If wire_by_mc.Exists(mcKey) Then Set w = wire_by_mc(mcKey)
+        End If
+        If Not w Is Nothing Then
+            If Len(custVal) = 0 Or custVal = EB_NULL Then
+                fillCust = EB_TextOf(w, "cust")
+                If Len(fillCust) = 0 Then fillCust = EB_TextOf(w, "spn")
+                If Len(fillCust) > 0 Then
+                    row("客户号") = fillCust
+                    stats("客户号已填") = CLng(stats("客户号已填")) + 1
+                End If
+            End If
+            custJettyVal = EB_TextOf(row, "客户号Jetty码")
+            If Len(custJettyVal) = 0 Or custJettyVal = EB_NULL Then
+                wJetty = EB_TextOf(w, "jetty")
+                If Len(wJetty) > 0 Then
+                    row("客户号Jetty码") = wJetty
+                    stats("客户号Jetty已填") = CLng(stats("客户号Jetty已填")) + 1
+                Else
+                    stats("客户号Jetty缺失") = CLng(stats("客户号Jetty缺失")) + 1
+                End If
+            End If
+        ElseIf hasWireCirc Or hasWireSpn Then
+            custJettyVal = EB_TextOf(row, "客户号Jetty码")
+            If Len(custJettyVal) = 0 Or custJettyVal = EB_NULL Then
+                stats("客户号Jetty缺失") = CLng(stats("客户号Jetty缺失")) + 1
+            End If
+        End If
+
         ' ---- 端子 / 雨塞（两侧）
         For sideIdx = 1 To 2
             side = CStr(sideIdx)

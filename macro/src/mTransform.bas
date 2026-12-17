@@ -458,49 +458,96 @@ Private Function JoinExact(ByVal arr As Variant, ByVal sep As String) As String
 End Function
 
 ' ---------------------------------------------------------------- 焊点/过桥
-' 屏蔽层引线连到的压接点 -> 屏蔽 MC（屏蔽层引线像桥，两端压接线并入同一屏蔽组）。
+' 屏蔽线 / 屏蔽层引线连到的压接点 -> 屏蔽 MC（支持沿压接点连通图传递）。
 Public Function TR_ShieldPressMap(ByVal records As Collection, ByVal rulesObj As Object, ByVal points As Object) As Object
     Dim rules As Object
     Set rules = TR_Rules(rulesObj)
-    Dim out As Object
-    Set out = NewDict()
-    Dim rec As Object, f As Object
-    Dim hasWeld As Boolean, mat As String, mc As String, code As String
-    Dim wd As Variant, parts As Variant, i As Long, part As String
-    Dim recIdx As Long
+    Dim pointMc As Object, adj As Object, gndDict As Object
+    Set pointMc = NewDict()
+    Set adj = NewDict()
+    Set gndDict = Nothing
+    If Not points Is Nothing Then
+        If points.Exists("ground") Then
+            If TypeName(points("ground")) = "Dictionary" Then Set gndDict = points("ground")
+        End If
+    End If
+
+    Dim queue As Collection
+    Set queue = New Collection
+    Dim rec As Object, f As Object, patStr As String
+    Dim hasWeld As Boolean, mat As String, cat As String, mc As String, code As String
+    Dim wd As Variant, parts As Variant, pts As Collection, i As Long, j As Long, part As String
+    Dim pA As String, pB As String, adjSet As Object, skipCat As Boolean
+
     For Each rec In records
-        recIdx = recIdx + 1
-        W2M_Trace "TR_ShieldPressMap: rec " & CStr(recIdx) & " start"
-        Set f = rec("fields")
-        If recIdx <= 3 Then W2M_Trace "TR_ShieldPressMap: fields set"
-        hasWeld = TR_Bool(rec("left_weld")) Or TR_Bool(rec("right_weld"))
-        If recIdx <= 3 Then W2M_Trace "TR_ShieldPressMap: hasWeld=" & CStr(hasWeld)
-        mat = RL_ClassifyMaterial(f, hasWeld, rules)
-        W2M_Trace "TR_ShieldPressMap: rec " & CStr(recIdx) & " mat=" & mat
-        If RL_Category(mat, rules) = "屏蔽层引线" Then
-            W2M_Trace "TR_ShieldPressMap: shield wire at rec " & CStr(recIdx)
-            mc = PyStrip(TR_FRaw(f, "绞合线"))
-            W2M_Trace "TR_ShieldPressMap: mc=" & mc
-            If Len(mc) > 0 Then
-                W2M_Trace "TR_ShieldPressMap: calling TR_WeldOf"
+        patStr = TR_RawStr(rec("pattern"))
+        If Not TR_IsZeroPattern(patStr) Then
+            Set f = rec("fields")
+            hasWeld = TR_Bool(rec("left_weld")) Or TR_Bool(rec("right_weld"))
+            mat = RL_ClassifyMaterial(f, hasWeld, rules)
+            cat = RL_Category(mat, rules)
+            skipCat = (cat = "双绞压接线" Or cat = "天线" Or cat = "气囊总成" Or cat = "铝线")
+            If Not skipCat Then
+                mc = PyStrip(TR_FRaw(f, "绞合线"))
                 wd = TR_WeldOf(rec, rules, points)
-                W2M_Trace "TR_ShieldPressMap: weldOf done"
                 code = CStr(wd(0))
                 If code <> "" And code <> TR_NULL Then
+                    Set pts = New Collection
                     parts = Split(code, "&")
                     For i = LBound(parts) To UBound(parts)
                         part = UCase$(PyStrip(CStr(parts(i))))
                         If Len(part) > 0 And part <> TR_NULL Then
-                            If Not out.Exists(part) Then out.Add part, mc
+                            If gndDict Is Nothing Then
+                                pts.Add part
+                            ElseIf Not gndDict.Exists(part) Then
+                                pts.Add part
+                            End If
                         End If
                     Next i
+                    If pts.Count > 0 Then
+                        If (cat = "屏蔽线" Or cat = "屏蔽层引线") And Len(mc) > 0 Then
+                            For i = 1 To pts.Count
+                                pA = CStr(pts(i))
+                                If Not pointMc.Exists(pA) Then
+                                    pointMc.Add pA, mc
+                                    queue.Add pA
+                                End If
+                            Next i
+                        ElseIf pts.Count >= 2 Then
+                            For i = 1 To pts.Count
+                                pA = CStr(pts(i))
+                                If Not adj.Exists(pA) Then adj.Add pA, NewDict()
+                                Set adjSet = adj(pA)
+                                For j = 1 To pts.Count
+                                    If i <> j Then adjSet(CStr(pts(j))) = True
+                                Next j
+                            Next i
+                        End If
+                    End If
                 End If
             End If
         End If
-        If recIdx Mod 100 = 0 Then W2M_Trace "TR_ShieldPressMap: rec " & CStr(recIdx) & " done"
     Next rec
-    W2M_Trace "TR_ShieldPressMap: loop finished"
-    Set TR_ShieldPressMap = out
+
+    Dim qIdx As Long, curP As String, curMc As String, nxtK As Variant
+    qIdx = 1
+    Do While qIdx <= queue.Count
+        curP = CStr(queue(qIdx))
+        qIdx = qIdx + 1
+        curMc = CStr(pointMc(curP))
+        If adj.Exists(curP) Then
+            Set adjSet = adj(curP)
+            For Each nxtK In adjSet.Keys
+                pB = CStr(nxtK)
+                If Not pointMc.Exists(pB) Then
+                    pointMc.Add pB, curMc
+                    queue.Add pB
+                End If
+            Next nxtK
+        End If
+    Loop
+    W2M_Trace "TR_ShieldPressMap: done points=" & CStr(pointMc.Count)
+    Set TR_ShieldPressMap = pointMc
 End Function
 
 Private Function TR_ObjInCol(ByVal col As Collection, ByVal obj As Object) As Boolean
@@ -705,7 +752,7 @@ Private Function TR_ExpandWeld(ByVal rs As Collection, ByVal rules As Object) As
     Set TR_ExpandWeld = out
 End Function
 
-' 双绞压接线/屏蔽层引线按焊点预展开；普通压接线（含 A&B 过桥线）保持原始行交给统一压接大组。
+' 双绞压接线按焊点预展开；普通压接线与带屏蔽 MC 的行保留原始行交给统一大组。
 Public Function TR_ExpandWeldRows(ByVal rows As Collection, Optional ByVal rulesObj As Object = Nothing) As Collection
     Dim rules As Object
     Set rules = TR_Rules(rulesObj)
@@ -717,9 +764,7 @@ Public Function TR_ExpandWeldRows(ByVal rows As Collection, Optional ByVal rules
     Dim r As Object, cat As String
     For Each r In rows
         cat = RL_Category(TR_RowRaw(r, "材料名称"), rules)
-        If cat = "压接线" Then
-            ' 普通压接线（含两端 R/L 的过桥线）不在此处预先按单焊点展开/孤立，
-            ' 统一由 TR_ApplyConfigGrouping 按共享压接点并查集连通大组并按配置列集合拆组。
+        If cat = "压接线" Or TR_RowTruthy(r, "_shield_mc") Then
             others.Add r
         ElseIf weldCats.Exists(cat) Then
             weldRows.Add r
@@ -791,31 +836,28 @@ Public Function TR_GroupKey(ByVal row As Object, Optional ByVal rulesObj As Obje
     End If
     Dim cat As String
     cat = RL_Category(TR_RowRaw(row, "材料名称"), rules)
+    ' 屏蔽线/屏蔽层引线及通过压接点并入的压接线：统一按 MC 归组，保留各自原材料名称
+    If TR_RowTruthy(row, "_shield_mc") Then
+        TR_GroupKey = Array("屏蔽层引线", TR_RawStr(row("_shield_mc")))
+        Exit Function
+    End If
     Dim grouped As Object
     Set grouped = RL_GroupedCats(rules)
     If Not grouped.Exists(cat) Then
         TR_GroupKey = Empty
         Exit Function
     End If
-    If cat <> "屏蔽线" And cat <> "屏蔽层引线" Then
-        If TR_RowTruthy(row, "_shield_mc") Then
-            TR_GroupKey = Array("屏蔽层引线", TR_RawStr(row("_shield_mc")))
-            Exit Function
-        End If
-    End If
     Dim v As Variant
     If cat = "屏蔽线" Or cat = "屏蔽层引线" Then
         v = Empty
-        If TR_RowTruthy(row, "_shield_mc") Then
-            v = row("_shield_mc")
-        ElseIf TR_RowTruthy(row, "_tw") Then
+        If TR_RowTruthy(row, "_tw") Then
             v = row("_tw")
         ElseIf TR_RowTruthy(row, "备注") Then
             v = row("备注")
         Else
             v = TR_NULL
         End If
-        TR_GroupKey = Array(cat, v)
+        TR_GroupKey = Array("屏蔽层引线", v)
         Exit Function
     End If
     Dim w As String
@@ -974,6 +1016,7 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     Dim ordCompSet As Object, ordHit As Long, ordUid As Long, ordSig As String
     Dim ordGroups As Collection, ordGroup As Object, ordActive As Object, ordJ As Long
     Dim ordAttRows As Collection, ordAttCids As Collection, ordAttSeen As Object
+    Dim shieldRows As Collection, shieldByMc As Object, shieldSeen As Object, mcKey As Variant, mcId As String
     For i = 0 To nInfo - 1
         Set rec = records(i + 1)
         Set recArr(i) = rec
@@ -1180,9 +1223,11 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     Dim cidv As Variant, codev As Variant
     For Each r In nonTwin
         ordIsOrd = False
-        If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
-            Set ordCodes = TR_RowPressCodes(r)
-            If ordCodes.Count > 0 Then ordIsOrd = True
+        If Not TR_RowTruthy(r, "_shield_mc") Then
+            If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
+                Set ordCodes = TR_RowPressCodes(r)
+                If ordCodes.Count > 0 Then ordIsOrd = True
+            End If
         End If
         If Not ordIsOrd Then
             Set codes = NewDict()
@@ -1210,7 +1255,7 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
             If hasHit Then
                 If Not assigned.Exists(hit) Then assigned.Add hit, New Collection
                 assigned(hit).Add r
-            Else
+            ElseIf Not TR_RowTruthy(r, "_shield_mc") Then
                 keepNon.Add r
             End If
         End If
@@ -1336,13 +1381,40 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
         W2M_Trace "TR_ApplyConfigGrouping: emitted cid=" & CStr(cidv) & " newRows=" & CStr(newRows.Count)
     Next cidv
 OrdinaryStage:
+    ' ============================================================ 屏蔽组按配置组合拆组
+    Set shieldRows = New Collection
+    Set shieldByMc = NewDict()
+    For Each r In rows
+        If RL_Category(TR_RowRaw(r, "材料名称"), rules) <> "双绞压接线" Then
+            If TR_RowTruthy(r, "_shield_mc") Then
+                shieldRows.Add r
+                mcId = TR_RawStr(r("_shield_mc"))
+                If Not shieldByMc.Exists(mcId) Then shieldByMc.Add mcId, New Collection
+                shieldByMc(mcId).Add r
+            End If
+        End If
+    Next r
+    If shieldRows.Count > 0 Then
+        ordUid = 0
+        For Each r In shieldRows
+            r("_row_uid") = ordUid
+            ordUid = ordUid + 1
+        Next r
+        Set shieldSeen = NewDict()
+        vcount = TR_SeqLen(variants)
+        For Each mcKey In shieldByMc.Keys
+            mcId = CStr(mcKey)
+            TR_EmitComponentByConfigs shieldByMc(mcId), "屏蔽层引线", mcId, mcId, vcount, shieldSeen, newRows, True
+        Next mcKey
+    End If
+
     ' ============================================================ 普通压接线统一大组
     ' 普通压接线（含两端 R/L 的过桥 A&B）按共享压接点并查集连通；过桥线是连通边也是普通成员行。
-    ' 纯普通大组按各变体列实际有 X 的回路号集合拆组；与双绞压接点相连的整个普通大组归入该双绞大组。
+    ' 纯普通大组按各配置列实际有 X 的回路号集合拆组；与双绞压接点相连的整个普通大组归入该双绞大组。
     Set ordRows = New Collection
     Set ordIdxBySrc = NewDict()
     For Each r In rows
-        If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
+        If Not TR_RowTruthy(r, "_shield_mc") And RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
             If r.Exists("_src") Then
                 If Not IsEmpty(r("_src")) And Not IsNull(r("_src")) Then
                     Set ordCodes = TR_RowPressCodes(r)
@@ -1498,84 +1570,7 @@ OrdinaryStage:
         Set ordSeen = NewDict()
         vcount = TR_SeqLen(variants)
         For ordCi = 1 To ordPure.Count
-            Set crows = ordPure(ordCi)
-            If vcount = 0 Then
-                For Each r In crows
-                    Set nr = CloneDict(r)
-                    nr("_grp_key") = Array("压接线", ordCi, Array())
-                    nr("_grp_tw") = ""
-                    nr("_configs") = Array()
-                    nr("_variants") = Array()
-                    uidVal = TR_DupKey(nr)
-                    If ordSeen.Exists(uidVal) Then
-                        nr("_dup") = True
-                    Else
-                        ordSeen(uidVal) = True
-                        nr("_dup") = False
-                    End If
-                    newRows.Add nr
-                Next r
-            Else
-                Set sets = NewDict()
-                For Each r In crows
-                    ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
-                    For j = 0 To Len(ordPat) - 1
-                        If Mid$(ordPat, j + 1, 1) = "1" Then
-                            If Not sets.Exists(j) Then sets.Add j, NewDict()
-                            Set sdict = sets(j)
-                            sdict(TR_RowRaw(r, "图纸号")) = True
-                        End If
-                    Next j
-                Next r
-                Set bySig = NewDict()
-                For Each jk In sets.Keys
-                    jj = CLng(jk)
-                    ordSig = TR_SetSignature(sets(jj))
-                    If Not bySig.Exists(ordSig) Then bySig.Add ordSig, New Collection
-                    bySig(ordSig).Add jj
-                Next jk
-                Set ordGroups = New Collection
-                For Each sk In bySig.Keys
-                    Set js = bySig(sk)
-                    ReDim cfgs(0 To js.Count - 1)
-                    For pos = 1 To js.Count
-                        cfgs(pos - 1) = CLng(js(pos))
-                    Next pos
-                    TR_SortLongs cfgs
-                    Set gd = NewDict()
-                    gd.Add "configs", cfgs
-                    ordGroups.Add gd
-                Next sk
-                Set ordGroups = TR_SortConfigGroups(ordGroups)
-                For Each ordGroup In ordGroups
-                    cfgIdx = ordGroup("configs")
-                    For Each r In crows
-                        ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
-                        Set ordActive = NewDict()
-                        For Each jv In cfgIdx
-                            ordJ = CLng(jv)
-                            If ordJ < Len(ordPat) Then
-                                If Mid$(ordPat, ordJ + 1, 1) = "1" Then ordActive(ordJ) = True
-                            End If
-                        Next jv
-                        If ordActive.Count > 0 Then
-                            Set nr = CloneDict(r)
-                            nr("_grp_key") = Array("压接线", ordCi, cfgIdx)
-                            nr("_grp_tw") = ""
-                            nr("_configs") = cfgIdx
-                            nr("_variants") = TR_FlagsFromSet(vcount, ordActive)
-                            uidVal = TR_DupKey(nr)
-                            If ordSeen.Exists(uidVal) Then
-                                nr("_dup") = True
-                            Else
-                                ordSeen(uidVal) = True
-                                nr("_dup") = False
-                            End If
-                            newRows.Add nr
-                        End If
-                    Next r
-                Next ordGroup
-            End If
+            TR_EmitComponentByConfigs ordPure(ordCi), "压接线", ordCi, "", vcount, ordSeen, newRows, False
         Next ordCi
         W2M_Trace "TR_ApplyConfigGrouping: ordinary components=" & CStr(ordComps.Count) & " pure=" & CStr(ordPure.Count) & " newRows=" & CStr(newRows.Count)
     End If
@@ -1590,6 +1585,106 @@ OrdinaryStage:
     Set TR_ApplyConfigGrouping = out
     W2M_Trace "TR_ApplyConfigGrouping: finished rows=" & CStr(out.Count)
 End Function
+
+' 按配置列实际有效回路号集合拆分单个大组；singleTwoTuple=True 且只有 1 个配置组时生成 2 元素 _grp_key。
+Private Sub TR_EmitComponentByConfigs(ByVal crows As Collection, ByVal grpCat As String, ByVal grpId As Variant, ByVal grpTw As String, ByVal vcount As Long, ByVal seenDict As Object, ByVal outRows As Collection, ByVal singleTwoTuple As Boolean)
+    Dim r As Object, nr As Object, uidVal As String
+    Dim sets As Object, bySig As Object, ordGroups As Collection, ordGroup As Object
+    Dim ordPat As String, j As Long, sdict As Object
+    Dim jk As Variant, jj As Long, ordSig As String
+    Dim sk As Variant, js As Collection, cfgs() As Long, pos As Long, gd As Object
+    Dim cfgIdx As Variant, ordActive As Object, jv As Variant, ordJ As Long
+    Dim gkey As Variant
+
+    If vcount = 0 Then
+        If singleTwoTuple Then
+            gkey = Array(grpCat, grpId)
+        Else
+            gkey = Array(grpCat, grpId, Array())
+        End If
+        For Each r In crows
+            Set nr = CloneDict(r)
+            nr("_grp_key") = gkey
+            nr("_grp_tw") = grpTw
+            nr("_configs") = Array()
+            nr("_variants") = Array()
+            uidVal = TR_DupKey(nr)
+            If seenDict.Exists(uidVal) Then
+                nr("_dup") = True
+            Else
+                seenDict(uidVal) = True
+                nr("_dup") = False
+            End If
+            outRows.Add nr
+        Next r
+        Exit Sub
+    End If
+
+    Set sets = NewDict()
+    For Each r In crows
+        ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
+        For j = 0 To Len(ordPat) - 1
+            If Mid$(ordPat, j + 1, 1) = "1" Then
+                If Not sets.Exists(j) Then sets.Add j, NewDict()
+                Set sdict = sets(j)
+                sdict(TR_RowRaw(r, "图纸号")) = True
+            End If
+        Next j
+    Next r
+    Set bySig = NewDict()
+    For Each jk In sets.Keys
+        jj = CLng(jk)
+        ordSig = TR_SetSignature(sets(jj))
+        If Not bySig.Exists(ordSig) Then bySig.Add ordSig, New Collection
+        bySig(ordSig).Add jj
+    Next jk
+    Set ordGroups = New Collection
+    For Each sk In bySig.Keys
+        Set js = bySig(sk)
+        ReDim cfgs(0 To js.Count - 1)
+        For pos = 1 To js.Count
+            cfgs(pos - 1) = CLng(js(pos))
+        Next pos
+        TR_SortLongs cfgs
+        Set gd = NewDict()
+        gd.Add "configs", cfgs
+        ordGroups.Add gd
+    Next sk
+    Set ordGroups = TR_SortConfigGroups(ordGroups)
+    For Each ordGroup In ordGroups
+        cfgIdx = ordGroup("configs")
+        If singleTwoTuple And ordGroups.Count = 1 Then
+            gkey = Array(grpCat, grpId)
+        Else
+            gkey = Array(grpCat, grpId, cfgIdx)
+        End If
+        For Each r In crows
+            ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
+            Set ordActive = NewDict()
+            For Each jv In cfgIdx
+                ordJ = CLng(jv)
+                If ordJ < Len(ordPat) Then
+                    If Mid$(ordPat, ordJ + 1, 1) = "1" Then ordActive(ordJ) = True
+                End If
+            Next jv
+            If ordActive.Count > 0 Then
+                Set nr = CloneDict(r)
+                nr("_grp_key") = gkey
+                nr("_grp_tw") = grpTw
+                nr("_configs") = cfgIdx
+                nr("_variants") = TR_FlagsFromSet(vcount, ordActive)
+                uidVal = TR_DupKey(nr)
+                If seenDict.Exists(uidVal) Then
+                    nr("_dup") = True
+                Else
+                    seenDict(uidVal) = True
+                    nr("_dup") = False
+                End If
+                outRows.Add nr
+            End If
+        Next r
+    Next ordGroup
+End Sub
 
 ' ---------------------------------------------------------------- 排序
 Private Function TR_OrderGet(ByVal order As Object, ByVal key As String, ByVal dflt As Long) As Long
@@ -1618,8 +1713,8 @@ Private Function TR_SortKeyFor(ByVal r As Object, ByVal rules As Object, ByVal o
         TR_SortKeyFor = Array(TR_OrderGet(order, gcat, TR_OrderGet(order, cat0, 99)), "", TR_TwSortKey(gtw), g, TR_TwSortKey(rtw), TR_RowRaw(r, "材料名称"), TR_RowRaw(r, "焊点代号"), srcVal)
         Exit Function
     End If
-    ' 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
-    If TR_RowTruthy(r, "_shield_mc") Or cat0 = "屏蔽层引线" Then
+    ' 屏蔽线 / 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列
+    If TR_RowTruthy(r, "_shield_mc") Or cat0 = "屏蔽层引线" Or cat0 = "屏蔽线" Then
         g = TR_GroupKey(r, rules)
         TR_SortKeyFor = Array(TR_OrderGet(order, "屏蔽层引线", 99), 0, g, TR_RawStr(srcVal))
         Exit Function
@@ -1913,20 +2008,23 @@ Public Function TR_ApplyCrimp(ByVal rows As Collection, Optional ByVal rulesObj 
                     cfgs = PyStrip(TR_RawStr(TR_RowGet(r, "_cfg")))
                     cfgSet(cfgs) = True
                 Next r
+                Dim keyArr As Variant, idx As Long
+                keyArr = gd("key")
                 If cfgSet.Count = 1 Then
-                    Dim firstDraw As String, rep As String
-                    firstDraw = TR_RowRaw(uniq(1), "图纸号")
-                    rep = "siehe " & firstDraw
-                    Dim idx As Long
-                    For idx = 2 To uniq.Count
-                        Set r2 = uniq(idx)
-                        r2(termKey) = rep
-                        r2(jettyKey) = rep
+                    Dim memArr() As String, sortedMem As Variant, ckey As String
+                    ReDim memArr(0 To uniq.Count - 1)
+                    For idx = 1 To uniq.Count
+                        memArr(idx - 1) = TR_RowRaw(uniq(idx), "图纸号")
                     Next idx
+                    sortedMem = SortStringArray(memArr)
+                    ckey = "CRIMP|" & CStr(keyArr(0)) & "|" & CStr(keyArr(1)) & "|" & CStr(keyArr(2)) & "|" & Join(sortedMem, ",")
+                    For Each r2 In rs
+                        If Len(TR_RowRaw(r2, "_crimp_key")) = 0 Then
+                            r2("_crimp_key") = ckey
+                        End If
+                    Next r2
                     stats("端子" & side) = CLng(stats("端子" & side)) + (uniq.Count - 1)
                 Else
-                    Dim keyArr As Variant
-                    keyArr = gd("key")
                     Dim sCircuit As String, sCfg As String, sRows As String
                     sCircuit = ""
                     sCfg = ""
@@ -2004,12 +2102,14 @@ Public Function TR_BuildRows(ByVal meta As Object, ByVal variants As Variant, By
     Dim row As Object
     Dim preLen As String, postLen As String
     Dim cfgStr As String
+    Dim catMat As String
     For Each rec In records
         patStr = TR_RawStr(rec("pattern"))
         If Not TR_IsZeroPattern(patStr) Then
             Set f = rec("fields")
             hasWeld = TR_Bool(rec("left_weld")) Or TR_Bool(rec("right_weld"))
             mat = RL_ClassifyMaterial(f, hasWeld, rules)
+            catMat = RL_Category(mat, rules)
             tw = TR_FRaw(f, "绞合线")
             net = TR_FRaw(f, "净长度")
             netOk = False
@@ -2018,14 +2118,18 @@ Public Function TR_BuildRows(ByVal meta As Object, ByVal variants As Variant, By
             weld = CStr(wd(0))
             wdir = CStr(wd(1))
             shieldMc = ""
-            parts = Split(weld, "&")
-            For pi = LBound(parts) To UBound(parts)
-                part = UCase$(PyStrip(CStr(parts(pi))))
-                If shieldPress.Exists(part) Then
-                    shieldMc = CStr(shieldPress(part))
-                    Exit For
-                End If
-            Next pi
+            If (catMat = "屏蔽线" Or catMat = "屏蔽层引线") And Len(tw) > 0 Then
+                shieldMc = tw
+            ElseIf catMat <> "双绞压接线" And catMat <> "天线" And catMat <> "气囊总成" And catMat <> "铝线" Then
+                parts = Split(weld, "&")
+                For pi = LBound(parts) To UBound(parts)
+                    part = UCase$(PyStrip(CStr(parts(pi))))
+                    If shieldPress.Exists(part) Then
+                        shieldMc = CStr(shieldPress(part))
+                        Exit For
+                    End If
+                Next pi
+            End If
             If Len(tw) > 0 Then
                 preLen = TR_NULL
             ElseIf netOk Then
@@ -2089,11 +2193,6 @@ Public Function TR_BuildRows(ByVal meta As Object, ByVal variants As Variant, By
             row.Add "_left", TR_Bool(rec("left_weld"))
             row.Add "_right", TR_Bool(rec("right_weld"))
             row.Add "_variants", TR_PatToVariants(patStr)
-            If Len(shieldMc) > 0 Then
-                Dim catMat As String
-                catMat = RL_Category(mat, rules)
-                If catMat <> "屏蔽线" And catMat <> "屏蔽层引线" Then row("材料名称") = "屏蔽层引线"
-            End If
             out.Add row
             If out.Count Mod 200 = 0 Then W2M_Trace "TR_BuildRows: base rows=" & CStr(out.Count)
         End If

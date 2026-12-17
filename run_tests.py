@@ -66,7 +66,7 @@ def main() -> int:
     # ---- 读取
     reader = WireListReader(template, rules)
     meta, variants, records = reader.read(SRC)
-    check("读取 816 行 / 12 变体", len(records) == 816 and len(variants) == 12,
+    check("读取 816 行 / 12 配置", len(records) == 816 and len(variants) == 12,
           "%d/%d" % (len(records), len(variants)))
     check("元信息（图纸号/车型/版本/日期）",
           meta.get("图纸号") == "8320205FJ1" and meta.get("车型") == "F57a"

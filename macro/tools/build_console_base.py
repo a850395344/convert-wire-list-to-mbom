@@ -6,29 +6,31 @@ openpyxl paints the static Calm Precision workbench; COM injector adds VBA and s
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.cell.cell import Cell
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 FONT = "Microsoft YaHei"
-CANVAS = "F7F9FC"
+CANVAS = "F4F6F9"
 WHITE = "FFFFFF"
-ALT = "F3F6FA"
-PRIMARY = "0F5C63"
-SOFT = "E8F4F4"
-TEXT = "0F172A"
-SECOND = "52606D"
-WEAK = "8A97A8"
-BORDER = "E2E8F0"
+ALT = "EEF2F6"
+BAND = "F8FAFC"
+TRACK = "E2E8F0"
+PRIMARY = "1E3A5F"
+SOFT = "EBF1F6"
+TEXT = "1E293B"
+SECOND = "475569"
+WEAK = "7C8B9E"
+BORDER = "DDE3EA"
 STRONG = "CBD5E1"
-INFO = "2563EB"
-DANGER = "D14343"
-SUCCESS = "10B981"
-WARN = "F59E0B"
+INFO = "1D4ED8"
+DANGER = "B91C1C"
+TAB_SLATE = "334E68"
 AUTHOR_HOME = "https://dream.learnpro.com.cn"
 GITEE_REPO = "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom"
 GITHUB_REPO = "https://github.com/a850395344/convert-wire-list-to-mbom"
@@ -47,7 +49,6 @@ def align(h="left", v="center", wrap=False, indent=0):
 
 def style_cells(ws, rng, *, bg=None, font=None, align=None, border=None):
     cells = ws[rng]
-    # ws[rng] returns a Cell for single-cell refs (e.g. "A1"); normalize to rows
     if isinstance(cells, Cell):
         cells = [[cells]]
     for row in cells:
@@ -64,6 +65,8 @@ def style_cells(ws, rng, *, bg=None, font=None, align=None, border=None):
 
 def box_border(ws, rng, side=THIN_EDGE):
     cells = ws[rng]
+    if isinstance(cells, Cell):
+        cells = [[cells]]
     rows = len(cells)
     cols = len(cells[0])
     for ri, row in enumerate(cells):
@@ -76,6 +79,31 @@ def box_border(ws, rng, side=THIN_EDGE):
             )
 
 
+def grid_border(ws, rng, side=STRONG_EDGE):
+    cells = ws[rng]
+    if isinstance(cells, Cell):
+        cells = [[cells]]
+    b = Border(left=side, right=side, top=side, bottom=side)
+    for row in cells:
+        for c in row:
+            c.border = b
+
+
+def edge_border(ws, rng, *, left=None, right=None, top=None, bottom=None):
+    cells = ws[rng]
+    if isinstance(cells, Cell):
+        cells = [[cells]]
+    for row in cells:
+        for c in row:
+            old = c.border
+            c.border = Border(
+                left=left if left is not None else old.left,
+                right=right if right is not None else old.right,
+                top=top if top is not None else old.top,
+                bottom=bottom if bottom is not None else old.bottom,
+            )
+
+
 def put(ws, rng, value=None, *, bg=None, font=None, align=None, merge=True):
     if bg is not None or font is not None or align is not None:
         style_cells(ws, rng, bg=bg, font=font, align=align)
@@ -85,228 +113,513 @@ def put(ws, rng, value=None, *, bg=None, font=None, align=None, merge=True):
         ws[rng.split(":")[0]] = value
 
 
+def put_link(ws, rng, url: str, *, bg=WHITE, font_size=9.5, h="left", indent=1):
+    top_left = rng.split(":")[0]
+    style_cells(
+        ws, rng, bg=bg,
+        font=Font(name=FONT, size=font_size, color=INFO, underline="single"),
+        align=align(h, "center", indent=indent),
+    )
+    if ":" in rng:
+        ws.merge_cells(rng)
+    c = ws[top_left]
+    c.value = url
+    c.hyperlink = url
+
+
+def _clean_inline(text: str) -> str:
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    return s.strip()
+
+
+def _parse_changelog(changelog_file: Path) -> list[tuple[str, str, str, str]]:
+    """Parse CHANGELOG.md into (version, date, theme, details) structured records."""
+    if not changelog_file.exists():
+        return [("未找到", "-", "CHANGELOG.md 缺失", "请检查仓库 CHANGELOG.md")]
+    lines = changelog_file.read_text(encoding="utf-8").splitlines()
+    entries: list[dict] = []
+    cur: dict | None = None
+    cur_sub: str = ""
+    item_num = 0
+
+    for raw in lines:
+        s = raw.strip()
+        if s.startswith("# ") and not s.startswith("## "):
+            continue
+        if s.startswith("## "):
+            if cur is not None:
+                entries.append(cur)
+            heading = _clean_inline(s[3:])
+            if "—" in heading:
+                left, dt = [x.strip() for x in heading.rsplit("—", 1)]
+            else:
+                left, dt = heading, "-"
+            ver = left.replace("表格宏 ", "")
+            cur = {"ver": ver, "date": dt, "themes": [], "bullets": []}
+            cur_sub = ""
+            item_num = 0
+        elif s.startswith("### ") and cur is not None:
+            sub = _clean_inline(s[4:])
+            cur_sub = sub
+            if sub not in ("回归", "回归与验收", "交付物", "交付", "回归与工程卫生"):
+                cur["themes"].append(sub)
+        elif s.startswith("- ") and cur is not None:
+            item_num += 1
+            body = _clean_inline(s[2:])
+            prefix = f"[{cur_sub}] " if cur_sub in ("回归", "回归与验收", "交付物") else ""
+            cur["bullets"].append(f"{item_num}. {prefix}{body}")
+        elif raw.startswith("  ") and s and cur is not None and cur["bullets"]:
+            cur["bullets"][-1] += " " + _clean_inline(s)
+
+    if cur is not None:
+        entries.append(cur)
+
+    out: list[tuple[str, str, str, str]] = []
+    for e in entries:
+        theme = " / ".join(e["themes"][:2]) if e["themes"] else "功能与体验更新"
+        details = "\n".join(e["bullets"]) if e["bullets"] else "-"
+        out.append((e["ver"], e["date"], theme, details))
+    return out
+
+
+def _est_lines(text: str, capacity: int) -> int:
+    total = 0
+    for para in text.splitlines() or [""]:
+        width = 0.0
+        for ch in para:
+            width += 2.0 if ord(ch) > 255 else 1.0
+        total += max(1, int((width + capacity - 1) // capacity))
+    return max(1, total)
+
+
 def main() -> None:
     stage = Path(os.environ.get("TEMP", ".")) / "w2m_build"
     stage.mkdir(parents=True, exist_ok=True)
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else stage / "console_base.xlsx"
+
     wb = Workbook()
     ws = wb.active
     ws.title = "操作台"
     ws.sheet_view.showGridLines = False
     ws.sheet_properties.tabColor = PRIMARY
-    widths = {"A": 2.3, "B": 1.8, "C": 25, "D": 14, "E": 14, "F": 12, "G": 12,
-              "H": 12, "I": 12, "J": 12, "K": 13, "L": 13, "M": 1.8}
+
+    widths = {
+        "A": 2.2, "B": 1.8, "C": 25, "D": 14, "E": 14, "F": 12, "G": 12,
+        "H": 12, "I": 12, "J": 12, "K": 13, "L": 13, "M": 1.8,
+    }
     for col, w in widths.items():
         ws.column_dimensions[col].width = w
     for idx in range(column_index_from_string("N"), column_index_from_string("AB") + 1):
         ws.column_dimensions[get_column_letter(idx)].hidden = True
-    heights = {1: 6, 2: 16, 3: 38, 4: 2, 5: 24, 6: 4, 7: 18, 8: 18, 9: 18, 10: 5,
-               11: 18, 12: 18, 13: 18, 14: 5, 15: 18, 16: 18, 17: 18, 18: 4,
-               19: 28, 20: 24, 21: 28, 22: 24, 23: 16, 24: 8, 25: 22, 26: 22, 27: 4,
-               28: 10, 29: 24, 30: 4, 31: 18, 32: 18, 33: 18, 34: 4, 35: 6, 36: 18, 37: 14}
-    # Row 19 also hosts the points-template download button (between the two cards).
+
+    heights = {
+        1: 8, 2: 18, 3: 34, 4: 2.5, 5: 10,
+        6: 26, 7: 6, 8: 18, 9: 19, 10: 18, 11: 8,
+        12: 18, 13: 19, 14: 18, 15: 8,
+        16: 18, 17: 19, 18: 18, 19: 6,
+        20: 10,
+        21: 26, 22: 6, 23: 18, 24: 18, 25: 18, 26: 6,
+        27: 10,
+        28: 26, 29: 6, 30: 24, 31: 6, 32: 19, 33: 24, 34: 8, 35: 4, 36: 20, 37: 20, 38: 8,
+        39: 10,
+        40: 26, 41: 6, 42: 19, 43: 19, 44: 18, 45: 6,
+        46: 10,
+        47: 24, 48: 20, 49: 20, 50: 20, 51: 6, 52: 8,
+    }
     for r, h in heights.items():
         ws.row_dimensions[r].height = h
-    # Canvas background.
-    style_cells(ws, "A1:M37", bg=CANVAS)
-    base = Font(name=FONT, size=10, color=TEXT)
-    f_title = Font(name=FONT, size=24, bold=True, color=TEXT)
+
+    style_cells(ws, "A1:M52", bg=CANVAS)
+
+    f_title = Font(name=FONT, size=22, bold=True, color=TEXT)
     f_kicker = Font(name=FONT, size=9, bold=True, color=SECOND)
-    f_section = Font(name=FONT, size=13, bold=True, color=PRIMARY)
-    f_sub = Font(name=FONT, size=10, bold=False, color=SECOND)
-    f_weak = Font(name=FONT, size=9, color=WEAK)
-    f_label = Font(name=FONT, size=12, bold=True, color=TEXT)
-    f_value = Font(name=FONT, size=11, color=SECOND)
+    f_section = Font(name=FONT, size=12.5, bold=True, color=PRIMARY)
+    f_section_sub = Font(name=FONT, size=9, color=SECOND)
+    f_label = Font(name=FONT, size=11, bold=True, color=TEXT)
+    f_tag_req = Font(name=FONT, size=9, bold=True, color=PRIMARY)
+    f_tag_opt = Font(name=FONT, size=9, color=SECOND)
+    f_value = Font(name=FONT, size=10, color=SECOND)
     f_hint = Font(name=FONT, size=9, color=WEAK)
-    # Header.
-    put(ws, "B2:J2", "WIRE2MBOM    /    TABLE MACRO WORKBENCH", font=f_kicker, align=align("left", "center"))
+
+    # ---- Top Header (Rows 2-4) ----
+    put(ws, "B2:J2", "WIRE2MBOM  /  TABLE MACRO WORKBENCH", font=f_kicker, align=align("left", "center"))
     put(ws, "K2:L2", "等待导入", bg=ALT, font=Font(name=FONT, size=9, bold=True, color=SECOND),
         align=align("center", "center"))
     box_border(ws, "K2:L2")
-    put(ws, "B3:I3", "线表转 MBOM", font=f_title, align=align("left", "center"))
-    put(ws, "J3:L3", "表格宏  ·  离线工作底稿", font=Font(name=FONT, size=9, color=WEAK),
+    put(ws, "B3:H3", "线表转 MBOM", font=f_title, align=align("left", "center"))
+    put(ws, "I3:L3", "纯 VBA 表格宏  ·  离线工作底稿", font=Font(name=FONT, size=9, color=WEAK),
         align=align("right", "bottom"))
     for col in "BCDEFGHIJKLM":
         ws[f"{col}4"].fill = fill(PRIMARY)
-    # Card 1: data sources.
-    style_cells(ws, "B5:M18", bg=WHITE)
-    box_border(ws, "B5:M18")
-    put(ws, "C5:F5", "01   数据源", font=f_section, align=align("left", "center"))
-    put(ws, "G5:J5", "线表必选  ·  EBOM 与点位表可选", font=Font(name=FONT, size=9, color=SECOND),
-        align=align("right", "top"))
-    # Wirelist entry rows 7-9; button sits over K7:L9.
-    put(ws, "C7:F7", "线表  ·  必选", font=f_label, align=align("left", "center"))
-    put(ws, "C8:J8", "尚未选择线表文件", font=f_value, align=align("left", "center"))
-    put(ws, "C9:J9", "点击右侧「选择线表…」· 仅在本机只读解析，不修改源文件", font=Font(name=FONT, size=9, color=WEAK),
+
+    # ---- Card 01: 数据源 · 文件导入 (Rows 6-19) ----
+    style_cells(ws, "B6:M19", bg=WHITE)
+    box_border(ws, "B6:M19")
+    put(ws, "C6:E6", "01  数据源 · 文件导入", font=f_section, align=align("left", "center"))
+    put(ws, "F6:J6", "支持 .xlsx / .xlsm / .xls  ·  多工作表导入时可手动指定", font=f_section_sub,
         align=align("left", "center"))
-    put(ws, "C11:D11", "EBOM", font=f_label, align=align("left", "center"))
-    put(ws, "E11:J11", "补全端子、Jetty、雨塞与工艺", font=Font(name=FONT, size=9, color=WEAK),
+    edge_border(ws, "C6:L6", bottom=THIN_EDGE)
+
+    put(ws, "C8:C8", "线表", font=f_label, align=align("left", "center"), merge=False)
+    put(ws, "D8:J8", "必选  ·  仅在本机只读解析，不修改源文件", font=f_tag_req, align=align("left", "center"))
+    put(ws, "C9:J9", "尚未选择线表文件", font=Font(name=FONT, size=10.5, color=SECOND), align=align("left", "center"))
+    put(ws, "C10:J10", "点击右侧「选择线表…」选择回路表", font=f_hint, align=align("left", "center"))
+
+    put(ws, "C12:C12", "EBOM", font=f_label, align=align("left", "center"), merge=False)
+    put(ws, "D12:J12", "可选  ·  支持 A型/B型 双格式  ·  补导线客户号/Jetty/端子/雨塞/工艺", font=f_tag_opt,
         align=align("left", "center"))
-    put(ws, "C12:J12", "未导入  ·  允许直接生成 MBOM，对应列保持 “-”", font=f_value, align=align("left", "center"))
-    put(ws, "C13:J13", "可选  ·  导入后按生产列自动补全端子 / Jetty 码 / 雨塞 / 处理方式 / 绝缘方式", font=f_hint,
+    put(ws, "C13:J13", "未导入  ·  允许直接生成 MBOM，对应列保持 “-”", font=f_value, align=align("left", "center"))
+    put(ws, "C14:J14", "导入后自动识别 A 型（横向矩阵）/ B 型（纵向堆叠）", font=f_hint, align=align("left", "center"))
+
+    put(ws, "C16:C16", "点位表", font=f_label, align=align("left", "center"), merge=False)
+    put(ws, "D16:H16", "可选  ·  启用搭铁连通分组，不做 GB 前缀兜底", font=f_tag_opt,
         align=align("left", "center"))
-    put(ws, "C15:F15", "点位表  ·  可选", font=f_label, align=align("left", "center"))
-    put(ws, "C16:J16", "未导入  ·  不启用搭铁连通分组，不按 GB 前缀兜底", font=f_value, align=align("left", "center"))
-    put(ws, "C17:J17", "可选  ·  导入后识别压接点、搭铁点、方向与看板级别", font=f_hint, align=align("left", "center"))
-    # Card 2: project + action.
-    style_cells(ws, "B20:M27", bg=WHITE)
-    box_border(ws, "B20:M27")
-    put(ws, "C20:F20", "02   项目与生成", font=f_section, align=align("left", "center"))
-    put(ws, "G20:L20", "项目名称可修改  ·  生成结果写入工作表 2", font=Font(name=FONT, size=9, color=SECOND),
-        align=align("right", "center"))
-    put(ws, "C22:D22", "项目名称", font=Font(name=FONT, size=11, bold=True, color=TEXT), align=align("left", "center"))
-    put(ws, "E22:J22", "自动取图纸号 / 车型，可手动修改", font=Font(name=FONT, size=10, color=WEAK),
-        align=align("left", "center", indent=1), merge=False)
-    box_border(ws, "E22:J22", STRONG_EDGE)
-    for r in range(22, 23):
-        for c in range(column_index_from_string("E"), column_index_from_string("J") + 1):
-            ws.cell(r, c).fill = fill(CANVAS)
-    ws.merge_cells("E22:J22")
-    put(ws, "C23:L23", "命名规则：项目名称 + “MBOM待核对”  ·  自动去除非法字符  ·  总长不超过 31 字符", font=f_hint,
+    put(ws, "C17:H17", "未导入  ·  仅在需要搭铁连通分组时添加", font=f_value, align=align("left", "center"))
+    put(ws, "C18:H18", "右侧可下载标准三页签模板（压接 / 搭铁 / 填写说明）", font=f_hint,
         align=align("left", "center"))
-    put(ws, "C25:D26", "生成 MBOM", bg=PRIMARY, font=Font(name=FONT, size=14, bold=True, color=WHITE),
-        align=align("center", "center", wrap=True))
-    put(ws, "E25:L26", "○  等待导入      先选择线表；EBOM 与点位表按需添加", bg=ALT,
-        font=Font(name=FONT, size=10, color=SECOND), align=align("left", "center", indent=1))
-    # Card 3: review digest.
-    style_cells(ws, "B29:M34", bg=WHITE)
-    box_border(ws, "B29:M34")
-    put(ws, "C29:F29", "03   核对摘要", font=f_section, align=align("left", "center"))
-    put(ws, "G29:L29", "待核对  ·  非投产放行", font=Font(name=FONT, size=9, color=WEAK),
-        align=align("right", "center"))
-    put(ws, "C31:L31", "尚未生成 MBOM。", font=Font(name=FONT, size=10, bold=True, color=SECOND),
+
+    # ---- Card 02: 复制粘贴输入 (Rows 21-26) ----
+    style_cells(ws, "B21:M26", bg=WHITE)
+    box_border(ws, "B21:M26")
+    put(ws, "C21:E21", "02  复制粘贴输入", font=f_section, align=align("left", "center"))
+    put(ws, "F21:L21", "格式与真实回路表 / 双格式 EBOM 一致  ·  支持整表从 A1 覆盖或粘到示例表头下方",
+        font=f_section_sub, align=align("right", "center"))
+    edge_border(ws, "C21:L21", bottom=THIN_EDGE)
+
+    put(ws, "C23:E23", "粘贴线表  ·  直通生成", font=Font(name=FONT, size=10.5, bold=True, color=TEXT),
         align=align("left", "center"))
-    put(ws, "C32:L32", "选择线表后可生成；校验信息会与源线表、输出行保持可追溯。", font=Font(name=FONT, size=10, color=SECOND),
+    put(ws, "C24:E24", "整表粘到「粘贴线表」A1 起（或保留表头粘 A5）", font=f_section_sub,
         align=align("left", "center"))
-    put(ws, "C33:L33", "结果页以「待核对」命名，仅作为核对底稿，不表示已批准投产。", font=f_hint, align=align("left", "center"))
-    # Footer: author + public repositories (plain text, easy to copy; no hyperlink prompts in WPS).
-    put(ws, "B36:H36", "作者：Dream  ·  主页 " + AUTHOR_HOME, font=Font(name=FONT, size=8.5, color=WEAK),
+    put(ws, "C25:E25", "未触发  ·  支持标准 19 列回路表及任意别名模板", font=f_hint, align=align("left", "center"))
+    edge_border(ws, "G23:G25", right=THIN_EDGE)
+
+    put(ws, "H23:J23", "粘贴 EBOM  ·  可选", font=Font(name=FONT, size=10.5, bold=True, color=TEXT),
         align=align("left", "center"))
-    put(ws, "I36:L36", "Gitee  " + GITEE_REPO, font=Font(name=FONT, size=8.5, color=WEAK),
-        align=align("right", "center"))
-    put(ws, "B37:L37", "GitHub  " + GITHUB_REPO + "  ·  wire2mbom 表格宏  ·  Calm Precision", font=Font(name=FONT, size=8.5, color=WEAK),
+    put(ws, "H24:J24", "粘到「粘贴EBOM」A1 起（或保留表头粘 A4）", font=f_section_sub,
         align=align("left", "center"))
-    # Internal state cells (hidden columns AA:AB).
-    for r, label in enumerate(["wirelist", "ebom", "points", "lastStatus"], start=1):
+    put(ws, "H25:J25", "未载入  ·  自动识别 A型/B型，保留可多次复用", font=f_hint, align=align("left", "center"))
+
+    # ---- Card 03: 项目、初始看板与生成 (Rows 28-38) ----
+    style_cells(ws, "B28:M38", bg=WHITE)
+    box_border(ws, "B28:M38")
+    put(ws, "C28:E28", "03  项目、初始看板与生成", font=f_section, align=align("left", "center"))
+    put(ws, "F28:L28", "请分别填写 W1 / W2 / W3 完整初始看板号  ·  生成时以所填编号为起点顺延递增",
+        font=f_section_sub, align=align("right", "center"))
+    edge_border(ws, "C28:L28", bottom=THIN_EDGE)
+
+    put(ws, "C30:C30", "项目名称", font=f_label, align=align("left", "center"), merge=False)
+    put(ws, "D30:I30", "自动取图纸号 / 车型，可手动修改", bg=CANVAS,
+        font=Font(name=FONT, size=10, color=WEAK), align=align("left", "center", indent=1), merge=False)
+    box_border(ws, "D30:I30", STRONG_EDGE)
+    ws.merge_cells("D30:I30")
+    put(ws, "J30:L30", "≤31 字符 · 自动去非法字符", font=f_hint, align=align("left", "center", indent=1))
+
+    primary_edge = Side(style="thin", color=PRIMARY)
+    put(ws, "C32:C32", "初始看板（必填）", font=f_label, align=align("left", "center"), merge=False)
+    put(ws, "C33:C33", "以所填完整号为起点依次递增", font=f_hint, align=align("left", "center"), merge=False)
+    kb_specs = [
+        ("D32:F32", "D33:F33", "W1 初始看板（必选 · 单线 / 下料）", "必填 · 如 W1T09Y1100001"),
+        ("G32:I32", "G33:I33", "W2 初始看板（必选 · 手动压接）", "必填 · 如 W2T09Y1100001"),
+        ("J32:L32", "J33:L33", "W3 初始看板（必选 · 复杂焊接）", "必填 · 如 W3T09Y1100001"),
+    ]
+    for lbl_rng, inp_rng, lbl_txt, ph_txt in kb_specs:
+        put(ws, lbl_rng, lbl_txt, bg=SOFT,
+            font=Font(name=FONT, size=9, bold=True, color=PRIMARY),
+            align=align("center", "center"), merge=False)
+        box_border(ws, lbl_rng, THIN_EDGE)
+        ws.merge_cells(lbl_rng)
+        put(ws, inp_rng, ph_txt, bg=WHITE,
+            font=Font(name=FONT, size=10, color=WEAK),
+            align=align("center", "center"), merge=False)
+        box_border(ws, inp_rng, primary_edge)
+        ws.merge_cells(inp_rng)
+        ws[inp_rng.split(":")[0]].number_format = "@"
+
+    style_cells(ws, "E35:L35", bg=WHITE)
+    ws.merge_cells("C36:D37")
+    put(ws, "E36:L37", "○  等待导入  ·  先选择或粘贴线表，并在上方填写 W1 / W2 / W3 完整初始看板", bg=ALT,
+        font=Font(name=FONT, size=10, color=SECOND), align=align("left", "center", indent=1), merge=False)
+    box_border(ws, "E36:L37", THIN_EDGE)
+    ws.merge_cells("E36:L37")
+
+    # ---- Card 04: 核对摘要 (Rows 40-45) ----
+    style_cells(ws, "B40:M45", bg=WHITE)
+    box_border(ws, "B40:M45")
+    put(ws, "C40:E40", "04  核对摘要", font=f_section, align=align("left", "center"))
+    put(ws, "F40:L40", "待核对  ·  非投产放行  ·  同步生成 6 个校验辅助页（保留版本日志）",
+        font=Font(name=FONT, size=9, color=WEAK), align=align("right", "center"))
+    edge_border(ws, "C40:L40", bottom=THIN_EDGE)
+
+    put(ws, "C42:L42", "尚未生成 MBOM。", font=Font(name=FONT, size=10, bold=True, color=SECOND),
+        align=align("left", "center"))
+    put(ws, "C43:L43", "导入或粘贴线表并填写 W1 / W2 / W3 完整初始看板后即可生成；校验与源表全量可追溯。",
+        font=Font(name=FONT, size=10, color=SECOND), align=align("left", "center"))
+    put(ws, "C44:L44", "结果页以「待核对」命名，仅作为核对底稿，不表示已批准投产。",
+        font=f_hint, align=align("left", "center"))
+
+    # ---- Card 05: 作者主页与开源信息 (Rows 47-51, aligned with 导通表 V4.6) ----
+    style_cells(ws, "B47:M51", bg=WHITE)
+    box_border(ws, "B47:M51")
+    put(ws, "C47:E47", "05  作者主页与开源信息", font=Font(name=FONT, size=11.5, bold=True, color=PRIMARY),
+        align=align("left", "center"))
+    put(ws, "F47:L47", "GNU GPL-3.0 开源协议  ·  欢迎反馈与共建（版本记录见「版本日志」工作表）",
+        font=f_hint, align=align("right", "center"))
+    edge_border(ws, "C47:L47", bottom=THIN_EDGE)
+
+    meta_rows = [
+        (48, "作者主页", "Dream 个人主页与线束工艺作品集", AUTHOR_HOME),
+        (49, "Gitee 仓库", "国内高速 · 源码与发行版下载", GITEE_REPO),
+        (50, "GitHub 仓库", "国际镜像 · 源码与 Releases", GITHUB_REPO),
+    ]
+    for mr, lbl, desc, url in meta_rows:
+        put(ws, f"C{mr}:C{mr}", lbl, bg=ALT, font=Font(name=FONT, size=9.5, bold=True, color=TEXT),
+            align=align("left", "center", indent=1), merge=False)
+        put(ws, f"D{mr}:F{mr}", desc, bg=WHITE, font=Font(name=FONT, size=9.5, color=SECOND),
+            align=align("left", "center", indent=1))
+        put_link(ws, f"G{mr}:L{mr}", url, bg=WHITE, font_size=9.5, h="left", indent=1)
+        grid_border(ws, f"C{mr}:L{mr}", THIN_EDGE)
+
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A3
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+    ws.print_area = "A1:M52"
+
+    for r, label in enumerate(["wirelist", "ebom", "points", "lastStatus", "wirelistSheet", "ebomSheet", "pointsSheet"], start=1):
         ws[f"AB{r}"] = label
         ws[f"AA{r}"] = ""
     ws["AA1"].number_format = "@"
-    # ---- Card 4: paste input (reference continuity-table V4.6 style) ----
-    style_cells(ws, "B39:M50", bg=WHITE)
-    box_border(ws, "B39:M50")
-    put(ws, "C39:F39", "04   复制粘贴输入", font=f_section, align=align("left", "center"))
-    put(ws, "G39:L39", "无需文件 · 直接从 Excel/WPS 复制粘贴数据", font=Font(name=FONT, size=9, color=SECOND),
-        align=align("right", "top"))
-    put(ws, "C41:F41", "粘贴线表", font=f_label, align=align("left", "center"))
-    put(ws, "C42:J42", "1.  切换到「粘贴线表」工作表（下方标签栏）", font=f_value, align=align("left", "center"))
-    put(ws, "C43:J43", "2.  把 Excel/WPS 里的线表区域（含表头行）复制粘贴到 A1", font=f_value, align=align("left", "center"))
-    put(ws, "C44:J44", "3.  回到操作台点「粘贴线表并生成」→ 自动识别表头并生成 MBOM", font=f_value, align=align("left", "center"))
-    put(ws, "C45:J45", "支持任意模板：回路号、左/右标号、左/右孔位、左/右端子、颜色、配置等；缺列按 “-” 处理", font=f_hint,
-        align=align("left", "center"))
-    put(ws, "C47:F47", "粘贴 EBOM", font=f_label, align=align("left", "center"))
-    put(ws, "C48:J48", "1.  切换到「粘贴EBOM」工作表 → 把 EBOM 数据粘贴到 A1", font=f_value, align=align("left", "center"))
-    put(ws, "C49:J49", "2.  回到操作台点「粘贴 EBOM」→ 生成时补全端子 / Jetty / 雨塞 / 工艺", font=f_value, align=align("left", "center"))
-    put(ws, "C50:J50", "要求：材料名称/Part Name、图纸号/Drawing ID、捷翼号、厂家号在前 23 列内；粘贴后保留不删，下次生成可继续用", font=f_hint,
-        align=align("left", "center"))
-    for r in range(38, 51):
-        ws.row_dimensions[r].height = 16
-    # ---- Paste wirelist sheet (reference continuity-table input sheet) ----
+
+    # ---- Sheet 2: 粘贴线表（与真实回路表 19 固定列 + 配置列完全一致）----
     ws_in = wb.create_sheet("粘贴线表")
     ws_in.sheet_view.showGridLines = True
-    ws_in.sheet_properties.tabColor = INFO
-    put(ws_in, "A1:R1", "↓ 把线表数据（含表头行）复制粘贴到第 3 行（A3 下方）· 支持中英文别名与双行表头；示例行可删可改",
-        font=Font(name=FONT, size=9, bold=True, color=SECOND), align=align("left", "center"))
-    ws_in.row_dimensions[1].height = 20
-    # 表头 + 示例行
-    wl_headers = ["回路号", "左标号", "左孔位", "左端子", "左防水栓", "右标号", "右孔位", "右端子", "右防水栓",
-                  "绞合线", "线径", "颜色", "线种", "净长度", "备注", "配置"]
-    wl_examples = [
-        ["CC001A", "Z201C5", "12", "TM-001", "左雨塞", "SP100", "R", "TM-002", "-", "", "0.5", "红", "FLRY-A", "300", "", "ALL"],
-        ["CC002A", "SP100", "R", "TM-002", "-", "SP200", "L", "TM-003", "右雨塞", "TW12", "0.5", "红", "FLRY-A", "250", "", "L2A"],
+    ws_in.sheet_properties.tabColor = TAB_SLATE
+    put(
+        ws_in,
+        "A1:W1",
+        "↓ 回路表粘贴区（与真实回路表 19 固定列+配置列完全一致）：可直接从完整回路表 A1 整表覆盖粘贴，或保留第 4 行表头从 A5 起粘贴数据（第 5~6 行为示例，用前覆盖或删除）",
+        bg=ALT,
+        font=Font(name=FONT, size=9.5, bold=True, color=TEXT),
+        align=align("left", "center", indent=1),
+    )
+    edge_border(ws_in, "A1:W1", bottom=STRONG_EDGE)
+    ws_in.row_dimensions[1].height = 24
+    ws_in.row_dimensions[2].height = 18
+    ws_in.row_dimensions[3].height = 18
+    ws_in.row_dimensions[4].height = 24
+
+    ws_in.cell(2, 2, "回路表").font = Font(name=FONT, size=10, bold=True, color=SECOND)
+    meta_cells = [(1, "车型："), (2, "F57A"), (4, "编制："), (7, "审核："), (13, "批准："), (17, "日期："), (18, "2026-03-19")]
+    for mc, mv in meta_cells:
+        c = ws_in.cell(3, mc, mv)
+        c.font = Font(name=FONT, size=9.5, bold=(mc in (1, 4, 7, 13, 17)), color=SECOND)
+        c.number_format = "@"
+
+    wl_headers = [
+        ("图纸号", 13), ("基线号", 10), ("回路号", 11), ("绞合线", 10), ("线径", 8),
+        ("颜色", 8), ("线种", 10), ("供应商零件号", 18), ("备注", 14),
+        ("左标号", 12), ("左孔位", 9), ("左端子", 13), ("左防水栓", 11),
+        ("右标号", 12), ("右孔位", 9), ("右端子", 13), ("右防水栓", 11),
+        ("净长度", 9), ("配置", 9),
+        ("配置1", 12), ("配置2", 12), ("配置3", 12), ("配置4", 12),
     ]
-    for c, h in enumerate(wl_headers, 1):
-        cell = ws_in.cell(2, c, h)
-        cell.font = Font(name=FONT, size=9, bold=True, color=PRIMARY)
+    wl_examples = [
+        ["8320131FJ1", "A2BGA", "A2BGA", "", "0.35", "L", "FLRY-A", "FLRY-A0.35L", "",
+         "Z201C5", "12", "TM-001", "左雨塞", "SP100", "R", "TM-002", "-", "300", "ALL", "X", "X", "X", "X"],
+        ["8320131FJ1", "CC002A", "CC002A", "TW12", "0.5", "R", "FLRY-A", "FLRY-A0.5R", "",
+         "SP100", "R", "TM-002", "-", "SP200", "L", "TM-003", "右雨塞", "250", "L2A", "-", "X", "X", "-"],
+    ]
+    for c, (h, w) in enumerate(wl_headers, 1):
+        cell = ws_in.cell(4, c, h)
+        cell.font = Font(name=FONT, size=9.5, bold=True, color=PRIMARY)
         cell.fill = fill(SOFT)
         cell.alignment = align("center", "center")
+        cell.border = Border(left=THIN_EDGE, right=THIN_EDGE, top=STRONG_EDGE, bottom=STRONG_EDGE)
         cell.number_format = "@"
-        ws_in.column_dimensions[get_column_letter(c)].width = 12
-    for ri, ex in enumerate(wl_examples, 3):
+        ws_in.column_dimensions[get_column_letter(c)].width = w
+    for ri, ex in enumerate(wl_examples, 5):
+        ws_in.row_dimensions[ri].height = 19
         for c, v in enumerate(ex, 1):
             cell = ws_in.cell(ri, c, v)
+            cell.font = Font(name=FONT, size=9.5, italic=True, color=WEAK)
+            cell.fill = fill("FBFCFE")
+            cell.border = Border(left=THIN_EDGE, right=THIN_EDGE, top=THIN_EDGE, bottom=THIN_EDGE)
             cell.number_format = "@"
-            cell.alignment = align("left", "center")
-    ws_in.freeze_panes = "A3"
+            cell.alignment = align("center" if c >= 19 else "left", "center")
+    ws_in.freeze_panes = "A5"
 
-    # ---- Paste EBOM sheet ----
+    # ---- Sheet 3: 粘贴EBOM（对标 EBOM生成领料单_v3.0.2 的 EBOM粘贴区，支持 A型/B型 双格式）----
     ws_eb = wb.create_sheet("粘贴EBOM")
     ws_eb.sheet_view.showGridLines = True
-    ws_eb.sheet_properties.tabColor = DANGER
-    put(ws_eb, "A1:N1", "↓ 把 EBOM 数据（含表头，前 23 列 A..W）复制粘贴到第 3 行（A3 下方）· 示例行可删可改",
-        font=Font(name=FONT, size=9, bold=True, color=SECOND), align=align("left", "center"))
-    ws_eb.row_dimensions[1].height = 20
-    # 表头 + 示例行（与桌面 Python EB_Load 一致的生产列）
-    eb_headers = ["材料名称", "图纸号", "捷翼号", "厂家号", "厂家"]
-    eb_examples = [
-        ["端子", "SP100", "1TM-00101", "TM-001001", "众志"],
-        ["防水塞", "Z201C5", "1TM-00202", "YS-002", "好帮手"],
+    ws_eb.sheet_properties.tabColor = SECOND
+    put(
+        ws_eb,
+        "A1:Z1",
+        "↓ EBOM 手动粘贴区（支持 A型横向矩阵 / B型纵向堆叠）：可直接从真实 EBOM 的 A1 整表覆盖粘贴，或保留第 1~3 行从 A4 起粘贴数据（第 4~7 行为示例，用前覆盖或删除）",
+        bg=PRIMARY,
+        font=Font(name=FONT, size=9.5, bold=True, color=WHITE),
+        align=align("left", "center", indent=1),
+    )
+    ws_eb.row_dimensions[1].height = 26
+    ws_eb.row_dimensions[2].height = 26
+    ws_eb.row_dimensions[3].height = 32
+
+    eb_cols = [
+        ("B型填各配置号；A型填主模块号", "模块号/Harness Family Part No.", 18),
+        ("选填：线束名称", "模块名称/Harness Family Name", 15),
+        ("必填：品类(电线/端子/防水塞/胶带)", "材料名称/Part Name", 18),
+        ("选填：英文描述", "Description", 12),
+        ("必填：回路号/点位(如 A2BGA/SP100)", "图纸号/Drawing ID", 18),
+        ("选填：图纸捷翼号", "捷翼号/Jetty No.(图纸)", 16),
+        ("选填：顾客号(图纸)", "顾客号/Customer Part No.(图纸)", 18),
+        ("选填：厂家号(图纸)", "厂家号/Supplier Part No.（图纸）", 18),
+        ("选填：厂家(图纸)", "厂家/Supplier(图纸)", 14),
+        ("选填：线径/MC(如 MC2646)", "规格/Spec.", 12),
+        ("必填：生产捷翼号(如 1FL/1TM/1TP)", "捷翼号/Jetty No.(生产)", 19),
+        ("必填：生产厂家号(SPN)", "厂家号/SPN(生产）", 18),
+        ("选填：生产厂家", "厂家/Supplier(生产）", 15),
+        ("选填：单车图纸用量", "图纸用量/Design Quantity", 14),
+        ("选填：工艺余量", "工艺余量/Process Allowance", 12),
+        ("选填：总用量", "总用量/Total Quantity", 12),
+        ("选填：单位(mm/p)", "单位/Unit（mm、p、g）", 14),
+        ("选填：单价", "单价/Unit Price", 10),
+        ("选填：价格汇总", "价格汇总/Total Price", 10),
+        ("选填：理论铜重", "理论铜重/Copper Weight", 10),
+        ("选填：备注", "备注/Notes", 14),
+        ("A型标简码；B型留空", "配置", 10),
+        ("预留列", "", 8),
+        ("预留列", "", 8),
+        ("A型配置列1(写配置号)", "8320131FJ1", 13),
+        ("A型配置列2(写配置号)", "8320132FJ1", 13),
     ]
-    for c, h in enumerate(eb_headers, 1):
-        cell = ws_eb.cell(2, c, h)
-        cell.font = Font(name=FONT, size=9, bold=True, color=PRIMARY)
-        cell.fill = fill(SOFT)
-        cell.alignment = align("center", "center")
-        cell.number_format = "@"
-        ws_eb.column_dimensions[get_column_letter(c)].width = 16
-    for ri, ex in enumerate(eb_examples, 3):
+    for c, (hint, hdr, w) in enumerate(eb_cols, 1):
+        ch = ws_eb.cell(2, c, hint)
+        ch.font = Font(name=FONT, size=8.5, color=SECOND)
+        ch.fill = fill(ALT)
+        ch.alignment = align("center", "center", wrap=True)
+        ch.border = Border(left=THIN_EDGE, right=THIN_EDGE, top=THIN_EDGE, bottom=THIN_EDGE)
+
+        c3 = ws_eb.cell(3, c, hdr)
+        c3.font = Font(name=FONT, size=9.5, bold=True, color=PRIMARY)
+        c3.fill = fill(SOFT)
+        c3.alignment = align("center", "center", wrap=True)
+        c3.border = Border(left=THIN_EDGE, right=THIN_EDGE, top=STRONG_EDGE, bottom=STRONG_EDGE)
+        c3.number_format = "@"
+        ws_eb.column_dimensions[get_column_letter(c)].width = w
+
+    eb_examples = [
+        ["8320131FJ1", "地板线束总成", "电线", "Wire", "A2BGA", "1FL-00249", "FLRY-A0.35L", "FLRY-A0.35L", "莱尼", "",
+         "1FL-05169", "FLRY-A0.35L", "广州电缆", "100", "", "", "mm", "", "", "", "", "ALL", "", "", "X", "X"],
+        ["8320131FJ1", "地板线束总成", "端子", "Terminal", "SP100", "", "", "", "", "",
+         "1TM-00101", "TM-001001", "众志", "1", "", "", "p", "", "", "", "", "ALL", "", "", "X", "X"],
+        ["8320131FJ1", "地板线束总成", "防水塞", "Seal", "Z201C5", "", "", "", "", "",
+         "1TM-00202", "YS-002", "好帮手", "1", "", "", "p", "", "", "", "", "ALL", "", "", "X", "X"],
+        ["8320131FJ1", "地板线束总成", "胶带", "Tape", "SP100", "", "", "", "", "",
+         "1TP-00352", "CH268-38*50m-R", "凯密科", "60", "", "", "mm", "", "", "", "焊点胶带", "ALL", "", "", "X", "X"],
+    ]
+    for ri, ex in enumerate(eb_examples, 4):
+        ws_eb.row_dimensions[ri].height = 19
         for c, v in enumerate(ex, 1):
             cell = ws_eb.cell(ri, c, v)
+            cell.font = Font(name=FONT, size=9.5, italic=True, color=WEAK)
+            cell.fill = fill("FBFCFE")
+            cell.border = Border(left=THIN_EDGE, right=THIN_EDGE, top=THIN_EDGE, bottom=THIN_EDGE)
             cell.number_format = "@"
             cell.alignment = align("left", "center")
-    ws_eb.freeze_panes = "A3"
+    ws_eb.freeze_panes = "A4"
 
-    # ---- 版本日志（静态工作表，构建时从 CHANGELOG.md 生成，不走宏）----
+    # ---- Sheet 4: 版本日志（100% 对标 导通表排序重写V4.6.xlsm 的「更新日志」样式）----
     ws_cl = wb.create_sheet("版本日志")
     ws_cl.sheet_view.showGridLines = False
-    ws_cl.sheet_properties.tabColor = PRIMARY
-    ws_cl.column_dimensions["A"].width = 14
+    ws_cl.sheet_properties.tabColor = STRONG
+    ws_cl.column_dimensions["A"].width = 18
     ws_cl.column_dimensions["B"].width = 14
-    ws_cl.column_dimensions["C"].width = 36
-    ws_cl.column_dimensions["D"].width = 100
-    put(ws_cl, "A1:D1", "wire2mbom 版本日志", font=Font(name=FONT, size=16, bold=True, color=PRIMARY),
-        align=align("left", "center"))
-    put(ws_cl, "A2:D2", "来源：CHANGELOG.md（成品同目录）· 实时更新：每次重新构建自动同步",
-        font=Font(name=FONT, size=8, color=WEAK), align=align("left", "center"))
-    ws_cl.row_dimensions[1].height = 26
-    ws_cl.row_dimensions[2].height = 14
+    ws_cl.column_dimensions["C"].width = 34
+    ws_cl.column_dimensions["D"].width = 96
+
+    put(ws_cl, "A1:D1", "wire2mbom 线表转 MBOM 表格宏 — 开源项目声明与版本更新日志",
+        bg=PRIMARY, font=Font(name=FONT, size=14, bold=True, color=WHITE),
+        align=align("center", "center"))
+    ws_cl.row_dimensions[1].height = 32
+    ws_cl.row_dimensions[2].height = 8
+
+    put(ws_cl, "A3:D3", "项目性质声明与开源仓库（GNU GPL-3.0 协议开源）",
+        bg=SOFT, font=Font(name=FONT, size=10.5, bold=True, color=PRIMARY),
+        align=align("left", "center", indent=1))
+    grid_border(ws_cl, "A3:D3", STRONG_EDGE)
+    ws_cl.row_dimensions[3].height = 24
+
+    info_rows = [
+        (4, "项目定位", "wire2mbom 纯 VBA 表格宏（GPL-3.0）", "汽车线束回路表自动转标准 43+N 列 MBOM 表格宏工具，兼容 WPS 与 Excel（与 Python 核心同源）", False),
+        (5, "作者主页", "Dream 个人主页与作品集", AUTHOR_HOME, True),
+        (6, "Gitee 开源", "国内高速 · 源码与成品发行版", GITEE_REPO, True),
+        (7, "GitHub 开源", "国际镜像 · 源码与 Releases", GITHUB_REPO, True),
+    ]
+    for ir, k_txt, desc_txt, val_txt, is_link in info_rows:
+        ws_cl.row_dimensions[ir].height = 24
+        put(ws_cl, f"A{ir}:B{ir}", k_txt, bg=ALT, font=Font(name=FONT, size=10, bold=True, color=TEXT),
+            align=align("left", "center", indent=1))
+        put(ws_cl, f"C{ir}:C{ir}", desc_txt, bg=WHITE, font=Font(name=FONT, size=9.5, color=SECOND),
+            align=align("left", "center", indent=1), merge=False)
+        if is_link:
+            put_link(ws_cl, f"D{ir}:D{ir}", val_txt, bg=WHITE, font_size=9.5, h="left", indent=1)
+        else:
+            put(ws_cl, f"D{ir}:D{ir}", val_txt, bg=WHITE, font=Font(name=FONT, size=9.5, color=TEXT),
+                align=align("left", "center", indent=1), merge=False)
+        grid_border(ws_cl, f"A{ir}:D{ir}", STRONG_EDGE)
+
+    ws_cl.row_dimensions[8].height = 10
+    put(ws_cl, "A9:D9", "版本迭代与修改优化记录（按版本号合并归档）",
+        bg=SOFT, font=Font(name=FONT, size=10.5, bold=True, color=PRIMARY),
+        align=align("left", "center", indent=1))
+    grid_border(ws_cl, "A9:D9", STRONG_EDGE)
+    ws_cl.row_dimensions[9].height = 24
+
+    cl_hdrs = ["版本号", "发布日期", "版本主题", "修改与优化详情"]
+    for c_idx, ch in enumerate(cl_hdrs, 1):
+        cell = ws_cl.cell(10, c_idx, ch)
+        cell.fill = fill(PRIMARY)
+        cell.font = Font(name=FONT, size=10, bold=True, color=WHITE)
+        cell.alignment = align("center", "center")
+        cell.border = Border(left=STRONG_EDGE, right=STRONG_EDGE, top=STRONG_EDGE, bottom=STRONG_EDGE)
+    ws_cl.row_dimensions[10].height = 24
+
     changelog_file = Path(__file__).resolve().parent.parent.parent / "CHANGELOG.md"
-    if changelog_file.exists():
-        cl_lines = changelog_file.read_text(encoding="utf-8").splitlines()
-        for i, line in enumerate(cl_lines):
-            r = i + 4
-            cell = ws_cl.cell(r, 1)
-            if line.startswith("## "):
-                ws_cl.merge_cells(f"A{r}:D{r}")
-                cell.value = line[3:]
-                cell.font = Font(name=FONT, size=11, bold=True, color=PRIMARY)
-                ws_cl.row_dimensions[r].height = 20
-            elif line.startswith("### "):
-                ws_cl.merge_cells(f"A{r}:D{r}")
-                cell.value = line[4:]
-                cell.font = Font(name=FONT, size=10, bold=True, color=TEXT)
-                ws_cl.row_dimensions[r].height = 16
-            elif line.strip():
-                ws_cl.merge_cells(f"A{r}:D{r}")
-                cell.value = line
-                cell.font = Font(name=FONT, size=9, color=SECOND)
-                cell.alignment = align("left", "top", wrap=True)
-                est_h = max(14, (len(line) // 110 + 1) * 12)
-                ws_cl.row_dimensions[r].height = est_h
-            else:
-                ws_cl.row_dimensions[r].height = 6
-    else:
-        put(ws_cl, "A4:D4", "（CHANGELOG.md 未找到）", font=Font(name=FONT, size=9, color=DANGER))
-    ws_cl.freeze_panes = "A3"
+    records = _parse_changelog(changelog_file)
+    for idx, (ver, dt, theme, details) in enumerate(records):
+        r = 11 + idx
+        row_bg = WHITE if idx % 2 == 0 else BAND
+        c1 = ws_cl.cell(r, 1, ver)
+        c1.font = Font(name=FONT, size=10, bold=True, color=PRIMARY)
+        c1.alignment = align("center", "center", wrap=True)
+
+        c2 = ws_cl.cell(r, 2, dt)
+        c2.font = Font(name=FONT, size=9.5, color=SECOND)
+        c2.alignment = align("center", "center")
+        c2.number_format = "@"
+
+        c3 = ws_cl.cell(r, 3, theme)
+        c3.font = Font(name=FONT, size=9.5, bold=True, color=TEXT)
+        c3.alignment = align("left", "center", wrap=True, indent=1)
+
+        c4 = ws_cl.cell(r, 4, details)
+        c4.font = Font(name=FONT, size=9.5, color=TEXT)
+        c4.alignment = align("left", "center", wrap=True, indent=1)
+
+        style_cells(ws_cl, f"A{r}:D{r}", bg=row_bg)
+        grid_border(ws_cl, f"A{r}:D{r}", STRONG_EDGE)
+        n_lines = max(_est_lines(details, 88), _est_lines(theme, 28))
+        ws_cl.row_dimensions[r].height = max(28, n_lines * 16 + 10)
+
+    ws_cl.freeze_panes = "A11"
+    ws_cl.page_setup.orientation = ws_cl.ORIENTATION_LANDSCAPE
+    ws_cl.page_setup.paperSize = ws_cl.PAPERSIZE_A3
+    ws_cl.sheet_properties.pageSetUpPr.fitToPage = True
+    ws_cl.page_setup.fitToWidth = 1
+    ws_cl.page_setup.fitToHeight = 0
+
     wb.save(target)
     print("saved", target)
 

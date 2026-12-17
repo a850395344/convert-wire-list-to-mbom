@@ -6,16 +6,16 @@ Option Explicit
 ' 只写常量文本，不写业务公式；批量写入二维数组，整块设置格式。
 ' 注意：不触碰 Workbook.Worksheets(1)（控制台），只管理索引 >= 2 的生成页。
 
-' ---- Calm Precision 语义色（VBA 颜色为 BGR 长整数，值为 RGB(r,g,b)）----
-Private Const EX_C_PRIMARY As Long = &H635C0F&        ' #0F5C63 深黛青（结果页表头）
-Private Const EX_C_PRIMARY_DEEP As Long = &H514B0C&   ' #0C4B51 表头底边稍深色
-Private Const EX_C_PRIMARY_SOFT As Long = &HF4F4E8&   ' #E8F4F4 浅黛青（辅助页表头 / siehe 提示底）
+' ---- 商务深藏青语义色（VBA 颜色为 BGR 长整数，值为 RGB(r,g,b)）----
+Private Const EX_C_PRIMARY As Long = &H5F3A1E&        ' #1E3A5F 商务深藏青（结果页表头）
+Private Const EX_C_PRIMARY_DEEP As Long = &H472B16&   ' #162B47 表头底边深藏青
+Private Const EX_C_PRIMARY_SOFT As Long = &HF6F1EB&   ' #EBF1F6 浅商务蓝灰（辅助页表头 / siehe 提示底）
 Private Const EX_C_WHITE As Long = &HFFFFFF&          ' #FFFFFF 表面
-Private Const EX_C_BAND As Long = &HFEFCFB&           ' #FBFCFE 极浅冷灰行带
-Private Const EX_C_SEP As Long = &HFAF6F3&            ' #F3F6FA 分隔行柔和冷灰
-Private Const EX_C_TEXT As Long = &H2A170F&           ' #0F172A 主文字
-Private Const EX_C_TEXT2 As Long = &H6D6052&          ' #52606D 次文字
-Private Const EX_C_BORDER As Long = &HF0E8E2&         ' #E2E8F0 细边
+Private Const EX_C_BAND As Long = &HFCFAF8&           ' #F8FAFC 极浅冷灰行带
+Private Const EX_C_SEP As Long = &HF6F2EE&            ' #EEF2F6 分隔行柔和冷灰
+Private Const EX_C_TEXT As Long = &H3B291E&           ' #1E293B 深石板主文字
+Private Const EX_C_TEXT2 As Long = &H695547&          ' #475569 商务次文字
+Private Const EX_C_BORDER As Long = &HEAE3DD&         ' #DDE3EA 细边
 Private Const EX_C_BORDER_STRONG As Long = &HE1D5CB&  ' #CBD5E1 强边
 
 Private Const EX_FONT As String = "微软雅黑"
@@ -196,10 +196,11 @@ Public Function EX_Render(ByVal result As Object) As Object
 
     ' 重新生成：删除索引 >= 2 的旧生成页，保留控制台（索引 1）原封不动
     failAt = "清理旧输出页"
-    ' 保留粘贴输入工作表（粘贴线表 / 粘贴EBOM），其余辅助页/结果页重建
+    ' 保留粘贴输入工作表（粘贴线表 / 粘贴EBOM）与 版本日志，其余辅助页/结果页重建
     For i = wb.Worksheets.Count To 2 Step -1
         If StrComp(wb.Worksheets(i).Name, "粘贴线表", vbTextCompare) <> 0 _
-           And StrComp(wb.Worksheets(i).Name, "粘贴EBOM", vbTextCompare) <> 0 Then
+           And StrComp(wb.Worksheets(i).Name, "粘贴EBOM", vbTextCompare) <> 0 _
+           And StrComp(wb.Worksheets(i).Name, "版本日志", vbTextCompare) <> 0 Then
             wb.Worksheets(i).Delete
         End If
     Next i
@@ -208,6 +209,9 @@ Public Function EX_Render(ByVal result As Object) As Object
     failAt = "创建结果页"
     Set ws = wb.Worksheets.Add(After:=wb.Worksheets(wb.Worksheets.Count))
     ws.Name = targetName
+    On Error Resume Next
+    ws.Tab.Color = EX_C_PRIMARY
+    On Error GoTo EX_Fail
 
     ' ---------------- 拼装结果页二维数组 ----------------
     failAt = "拼装结果页数据"
@@ -386,6 +390,11 @@ Public Function EX_Render(ByVal result As Object) As Object
 
     failAt = "整理工作簿视图"
     On Error Resume Next
+    ' 把保留工作表固定整理到尾部：结果页紧跟粘贴表，版本日志置末
+    Dim wsLog As Worksheet
+    Set wsLog = Nothing
+    Set wsLog = wb.Worksheets("版本日志")
+    If Not wsLog Is Nothing Then wsLog.Move After:=wb.Worksheets(wb.Worksheets.Count)
     ws.Activate
     For Each win In wb.Windows
         win.DisplayGridlines = False
@@ -607,6 +616,9 @@ Private Function EX_NewAuxSheet(ByVal wb As Workbook, ByVal wanted As String, By
     nm = EX_UniqueSheetName(wb, wanted, fallback)
     Set ws = wb.Worksheets.Add(After:=wb.Worksheets(wb.Worksheets.Count))
     ws.Name = nm
+    On Error Resume Next
+    ws.Tab.Color = EX_C_BORDER_STRONG
+    On Error GoTo 0
     Set EX_NewAuxSheet = ws
 End Function
 
@@ -661,7 +673,7 @@ End Function
 Private Function EX_WrappedHeight(ByVal s As String, ByVal colWidth As Double, ByVal minHeight As Double) As Double
     Dim h As Double, lines As Long
     lines = EX_CountLines(s, colWidth)
-    h = CDbl(lines) * 14# + 4#
+    h = CDbl(lines) * 15.5# + 6#
     If h < minHeight Then h = minHeight
     EX_WrappedHeight = h
 End Function
@@ -689,7 +701,7 @@ Private Sub EX_StyleResult(ByVal ws As Worksheet, ByVal lastRow As Long, ByVal n
     End With
     used.BorderAround LineStyle:=EX_XL_CONTINUOUS, Weight:=EX_XL_MEDIUM, Color:=EX_C_BORDER_STRONG
 
-    ' 表头：深黛青底、白字、微软雅黑 11pt 加粗、居中换行、行高 30
+    ' 表头：商务深藏青底 #1E3A5F、白字、微软雅黑 11pt 加粗、居中换行、行高 34
     Set hdr = ws.Range(ws.Cells(1, 1), ws.Cells(1, ncol))
     With hdr
         .Font.Name = EX_FONT
@@ -702,8 +714,8 @@ Private Sub EX_StyleResult(ByVal ws As Worksheet, ByVal lastRow As Long, ByVal n
         .VerticalAlignment = EX_XL_VALIGN_CENTER
         .WrapText = True
     End With
-    ws.Rows(1).RowHeight = 30#
-    With hdr.Borders(9)   ' xlEdgeBottom：底边略深 #0C4B51
+    ws.Rows(1).RowHeight = 34#
+    With hdr.Borders(9)   ' xlEdgeBottom：底边深藏青 #162B47
         .LineStyle = EX_XL_CONTINUOUS
         .Weight = EX_XL_THIN
         .Color = EX_C_PRIMARY_DEEP
@@ -739,49 +751,78 @@ Private Sub EX_StyleResult(ByVal ws As Worksheet, ByVal lastRow As Long, ByVal n
             End With
         End If
 
-        Set hiRng = Nothing
+        ' 先统一设置所有数据行高 20，再分批（每 30 个区域）Union 涂色与设行高，避免逐行 COM 往返
+        dataRng.RowHeight = 20#
+        Dim sepRng As Range, sepDateRng As Range, bandRng As Range
+        Dim sepCnt As Long, bandCnt As Long, hiCnt As Long
+        Set sepRng = Nothing: Set sepDateRng = Nothing: Set bandRng = Nothing: Set hiRng = Nothing
+        sepCnt = 0: bandCnt = 0: hiCnt = 0
         For r = 2 To lastRow
-            Set rowRng = ws.Range(ws.Cells(r, 1), ws.Cells(r, ncol))
             If sepFlags(r) Then
-                ' 分隔行：柔和冷灰底、次文字色、行高 18；仅 D 列日期用深黛青加粗
-                rowRng.Interior.Color = EX_C_SEP
-                rowRng.Font.Color = EX_C_TEXT2
-                rowRng.RowHeight = 18#
+                Set rowRng = ws.Range(ws.Cells(r, 1), ws.Cells(r, ncol))
+                If sepRng Is Nothing Then Set sepRng = rowRng Else Set sepRng = Application.Union(sepRng, rowRng)
                 If dateCol >= 1 And dateCol <= ncol Then
-                    With ws.Cells(r, dateCol)
-                        .Font.Color = EX_C_PRIMARY
-                        .Font.Bold = True
-                    End With
+                    If sepDateRng Is Nothing Then Set sepDateRng = ws.Cells(r, dateCol) Else Set sepDateRng = Application.Union(sepDateRng, ws.Cells(r, dateCol))
+                End If
+                sepCnt = sepCnt + 1
+                If sepCnt >= 30 Then
+                    sepRng.Interior.Color = EX_C_SEP
+                    sepRng.Font.Color = EX_C_TEXT2
+                    sepRng.RowHeight = 18#
+                    If Not sepDateRng Is Nothing Then
+                        sepDateRng.Font.Color = EX_C_PRIMARY
+                        sepDateRng.Font.Bold = True
+                    End If
+                    Set sepRng = Nothing: Set sepDateRng = Nothing: sepCnt = 0
                 End If
             Else
-                ' 极浅冷灰隔行行带（按普通数据行序，分隔行不占行带）
-                If bandFlags(r) Then rowRng.Interior.Color = EX_C_BAND
-                rowRng.RowHeight = 19#
+                If bandFlags(r) Then
+                    Set rowRng = ws.Range(ws.Cells(r, 1), ws.Cells(r, ncol))
+                    If bandRng Is Nothing Then Set bandRng = rowRng Else Set bandRng = Application.Union(bandRng, rowRng)
+                    bandCnt = bandCnt + 1
+                    If bandCnt >= 30 Then
+                        bandRng.Interior.Color = EX_C_BAND
+                        Set bandRng = Nothing: bandCnt = 0
+                    End If
+                End If
 
                 ' 合压引用：端子1/端子2 以 "siehe " 开头 -> 主色浅底 + 深黛青加粗斜体
                 If term1 > 0 And term1 <= ncol Then
                     txt = EX_Txt(buf(r, term1))
                     If EX_IsSiehe(txt) Then
-                        If hiRng Is Nothing Then
-                            Set hiRng = ws.Cells(r, term1)
-                        Else
-                            Set hiRng = Application.Union(hiRng, ws.Cells(r, term1))
-                        End If
+                        If hiRng Is Nothing Then Set hiRng = ws.Cells(r, term1) Else Set hiRng = Application.Union(hiRng, ws.Cells(r, term1))
+                        hiCnt = hiCnt + 1
                     End If
                 End If
                 If term2 > 0 And term2 <= ncol Then
                     txt = EX_Txt(buf(r, term2))
                     If EX_IsSiehe(txt) Then
-                        If hiRng Is Nothing Then
-                            Set hiRng = ws.Cells(r, term2)
-                        Else
-                            Set hiRng = Application.Union(hiRng, ws.Cells(r, term2))
-                        End If
+                        If hiRng Is Nothing Then Set hiRng = ws.Cells(r, term2) Else Set hiRng = Application.Union(hiRng, ws.Cells(r, term2))
+                        hiCnt = hiCnt + 1
                     End If
+                End If
+                If hiCnt >= 30 Then
+                    With hiRng
+                        .Interior.Color = EX_C_PRIMARY_SOFT
+                        .Font.Color = EX_C_PRIMARY
+                        .Font.Bold = True
+                        .Font.Italic = True
+                    End With
+                    Set hiRng = Nothing: hiCnt = 0
                 End If
             End If
         Next r
 
+        If Not sepRng Is Nothing Then
+            sepRng.Interior.Color = EX_C_SEP
+            sepRng.Font.Color = EX_C_TEXT2
+            sepRng.RowHeight = 18#
+            If Not sepDateRng Is Nothing Then
+                sepDateRng.Font.Color = EX_C_PRIMARY
+                sepDateRng.Font.Bold = True
+            End If
+        End If
+        If Not bandRng Is Nothing Then bandRng.Interior.Color = EX_C_BAND
         If Not hiRng Is Nothing Then
             With hiRng
                 .Interior.Color = EX_C_PRIMARY_SOFT
@@ -853,7 +894,7 @@ Private Sub EX_AuxPage(ByVal ws As Worksheet, ByVal title As String, ByVal title
     ws.Rows(1).RowHeight = needH
     ws.Rows(2).RowHeight = 8#
 
-    ' 表头：浅黛青底 #E8F4F4 + 深黛青字 #0F5C63 加粗，居中换行
+    ' 表头：浅商务蓝灰底 #EBF1F6 + 深藏青字 #1E3A5F 加粗，居中换行
     ReDim hdrOut(1 To 1, 1 To nCols)
     For c = 1 To nCols
         hdrOut(1, c) = EX_Txt(headers(c - 1))
@@ -919,13 +960,23 @@ Private Sub EX_AuxPage(ByVal ws As Worksheet, ByVal title As String, ByVal title
             Next c
         End If
 
+        dataRng.RowHeight = 18#
+        Dim auxBandRng As Range, auxBandCnt As Long
+        Set auxBandRng = Nothing: auxBandCnt = 0
         For r = 1 To nData
             actualRow = r + 3
-            Set rowRng = ws.Range(ws.Cells(actualRow, 1), ws.Cells(actualRow, nCols))
-            ' 交替白 / #FBFCFE 极浅冷灰行带
-            If (r Mod 2) = 0 Then rowRng.Interior.Color = EX_C_BAND
-            needH = 18#
+            ' 交替白 / #FBFCFE 极浅冷灰行带（分批 Union 加速）
+            If (r Mod 2) = 0 Then
+                Set rowRng = ws.Range(ws.Cells(actualRow, 1), ws.Cells(actualRow, nCols))
+                If auxBandRng Is Nothing Then Set auxBandRng = rowRng Else Set auxBandRng = Application.Union(auxBandRng, rowRng)
+                auxBandCnt = auxBandCnt + 1
+                If auxBandCnt >= 30 Then
+                    auxBandRng.Interior.Color = EX_C_BAND
+                    Set auxBandRng = Nothing: auxBandCnt = 0
+                End If
+            End If
             If Len(wrapCols) > 0 Then
+                needH = 18#
                 For c = 1 To nCols
                     If EX_ColIn(wrapCols, c) Then
                         txt = EX_Txt(data(r, c))
@@ -933,9 +984,10 @@ Private Sub EX_AuxPage(ByVal ws As Worksheet, ByVal title As String, ByVal title
                         If h > needH Then needH = h
                     End If
                 Next c
+                If needH > 18# Then ws.Rows(actualRow).RowHeight = needH
             End If
-            ws.Rows(actualRow).RowHeight = needH
         Next r
+        If Not auxBandRng Is Nothing Then auxBandRng.Interior.Color = EX_C_BAND
     End If
 
     ' 表头 + 数据细边框 #E2E8F0，外框强边 #CBD5E1；表头底边用主色细线收束
@@ -1256,14 +1308,14 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
     EX_KV lines, "已按规范自动处理的规则", ""
     EX_KV lines, "空值", "所有空单元格写 '-'（禁止空白/空格）"
     EX_KV lines, "压接点识别", "该端孔位 ∈ {R,L} → 标号即焊点代号；两端都 R/L = 过桥线，代号与方向用 & 连接"
-    EX_KV lines, "合压端子", "连接器端同 (护套+孔位+端子) 多根：第一根写型号，其余写 siehe + 第一根回路号" & _
-            "（本次改写 端子1侧 " & CStr(c1) & " 处、端子2侧 " & CStr(c2) & " 处）"
+    EX_KV lines, "合压端子", "连接器端同 (护套+孔位+端子) 多根：保留真实端子型号与 Jetty 码（不写 siehe），" & _
+            "合压单线同组共用看板2（本次识别 端子1侧 " & CStr(c1) & " 处、端子2侧 " & CStr(c2) & " 处）"
     EX_KV lines, "下料长度", "绞合后 = 回路表净长度；不厂内绞合时绞前=绞后；厂内绞合（绞合线非空）绞前留 '-' 待 ME"
     EX_KV lines, "材料名称", "按项目词表归类：单线/压接线/双绞线TW/双绞压接线TW/屏蔽线MC/屏蔽层引线/天线/铝线/气囊总成"
     If nVar > 0 Then
-        EX_KV lines, "变体列", CStr(nVar) & " 个变体：" & vNames
+        EX_KV lines, "配置列", CStr(nVar) & " 个配置：" & vNames
     Else
-        EX_KV lines, "变体列", "0 个变体（按单配置全量导出 43 列 MBOM）"
+        EX_KV lines, "配置列", "0 个配置（按单配置全量导出 43 列 MBOM）"
     End If
     EX_KV lines, "", ""
     EX_KV lines, "本次自动处理的实例数", ""
@@ -1278,8 +1330,9 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
             "回路号集合完全相同的配置合并为一个组，集合不同才是不同组；" & _
             "同一回路号可在多个配置组重复，每段只保留该组配置的 X；" & _
             "物料汇总/下料按回路号去重。屏蔽线按 MC；天线按备注总成；气囊/铝线按客户号"
-    EX_KV lines, "复杂焊点层级", "复杂焊点（含双绞压接线/屏蔽线/线径≥2.5）对应看板3，其内再按看板2 子块；" & _
-            "简单焊点（只有压接线）对应看板2"
+    EX_KV lines, "看板分级规则", "全导线给看板1（同回路共用）；纯单线仅看板1；合压单线/纯双绞线/搭铁单线与纯并头搭铁/" & _
+            "单焊点压接线/屏蔽线/铝线/天线/气囊给看板2；过桥多焊点压接线、双绞压接线、压接搭铁线给看板3" & _
+            "（子焊点侧/TW 给看板2，过桥线不填看板2，相同 TW/焊点组合跨配置复用同一看板2，与线径无关）"
     EX_KV lines, "过桥线处理", "两端都是压接点的过桥线：不拆端、不单独成组，作为大组里的普通一行；" & _
             "焊点代号/方向保留 A&B 写法，随大组配置集合一起复制"
     EX_KV lines, "备注焊点", "备注写“XXX焊点”的线按压接线归入对应焊点组，方向为 '-'"
@@ -1294,15 +1347,25 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
             " 组、铝线 " & CStr(EX_DictLong(groupCounts, "铝线", 0)) & _
             " 组、搭铁 " & CStr(EX_DictLong(groupCounts, "搭铁", 0)) & _
             " 组（共 " & CStr(EX_DictLong(stats, "总组数", 0)) & " 组）"
-    If hasAddr Then
+    Dim kbStarts As Object
+    Set kbStarts = Nothing
+    If stats.Exists("kanban_starts") Then
+        If IsObject(stats("kanban_starts")) Then Set kbStarts = stats("kanban_starts")
+    End If
+    If Not kbStarts Is Nothing Then
+        EX_KV lines, "看板号", "1~3 列按首页初始看板递增（W1 起：" & EX_GetText(kbStarts, "1", "-") & _
+                "；W2 起：" & EX_GetText(kbStarts, "2", "-") & "；W3 起：" & EX_GetText(kbStarts, "3", "-") & "）；看板号4 固定 '-'"
+    ElseIf hasAddr Then
         EX_KV lines, "看板号", "1~4 列：按地址系统数据填"
     Else
         EX_KV lines, "看板号", "1~4 列：占位码（缺导线地址系统数据，不可直接投产）"
     End If
     If hasEbom Then
-        EX_KV lines, "Jetty 码", "已用 EBOM 补连接器端子/雨塞 Jetty"
+        EX_KV lines, "Jetty 码", "已用 EBOM 补导线客户号Jetty/连接器端子/雨塞 Jetty"
         EX_KV lines, "焊点工艺", "已用 EBOM 补处理方式/绝缘方式"
-        EX_KV lines, "EBOM 补全", "压接端端子 " & CStr(EX_DictLong(ebomStats, "压接端端子已填", 0)) & _
+        EX_KV lines, "EBOM 补全", "客户号 " & CStr(EX_DictLong(ebomStats, "客户号已填", 0)) & _
+                "；客户号Jetty " & CStr(EX_DictLong(ebomStats, "客户号Jetty已填", 0)) & _
+                "；压接端端子 " & CStr(EX_DictLong(ebomStats, "压接端端子已填", 0)) & _
                 " 处；连接器 Jetty " & CStr(EX_DictLong(ebomStats, "连接器端子Jetty已填", 0)) & _
                 "；雨塞 Jetty " & CStr(EX_DictLong(ebomStats, "雨塞Jetty已填", 0)) & _
                 "；处理方式 " & CStr(EX_DictLong(ebomStats, "处理方式已填", 0)) & _
@@ -1319,14 +1382,28 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
     EX_KV lines, "屏蔽层引线", "绞合线 MC231 的行暂归「屏蔽层引线」，如应为「屏蔽线MC231」改 material_rules 即可"
     EX_KV lines, "气囊总成 / 天线", "外购半总成：型号写在备注总成号里，教程要求「仅第一行写型号」，正式版按备注总成号分组处理"
 
-    ' ---- 版式：A 宽 24，B:F 各 22；A 列标签加粗 10pt；B:F 合并写值、自动换行 ----
+    ' ---- 版式：Row 1 标题，Row 2 留白，Row 3+ 说明表（A 宽 24，B:F 各 22）----
     ws.Columns(1).ColumnWidth = 24#
     For c = 2 To 6
         ws.Columns(c).ColumnWidth = 22#
     Next c
-    ws.Rows(1).RowHeight = 8#
+    Set noteRng = ws.Range(ws.Cells(1, 1), ws.Cells(1, 6))
+    noteRng.Cells(1, 1).Value = "生成说明（工艺口径、分组规则与统计摘要）"
+    noteRng.MergeCells = True
+    With noteRng
+        .Font.Name = EX_FONT
+        .Font.Size = 12
+        .Font.Bold = True
+        .Font.Italic = False
+        .Font.Color = EX_C_TEXT
+        .Interior.Color = EX_C_WHITE
+        .HorizontalAlignment = EX_XL_LEFT
+        .VerticalAlignment = EX_XL_VALIGN_CENTER
+    End With
+    ws.Rows(1).RowHeight = 28#
+    ws.Rows(2).RowHeight = 8#
     nLines = lines.Count
-    With ws.Range(ws.Cells(2, 1), ws.Cells(1 + nLines, 6))
+    With ws.Range(ws.Cells(3, 1), ws.Cells(2 + nLines, 6))
         ' 生成说明整页按文本写入：标签/计数（如“导线行数（输出）”）保持字符串，不被 WPS 自动转成数值。
         .NumberFormat = "@"
         .Font.Name = EX_FONT
@@ -1341,7 +1418,7 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
         kv = lines(i)
         label = CStr(kv(0))
         value = CStr(kv(1))
-        r = i + 1
+        r = i + 2
         If Len(label) = 0 And Len(value) = 0 Then
             ' 空行：留作分组呼吸空间
             ws.Rows(r).RowHeight = 8#
@@ -1350,6 +1427,16 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
             ws.Cells(r, 1).Value = label
             Set rowRng = ws.Range(ws.Cells(r, 1), ws.Cells(r, 6))
             rowRng.Interior.Color = EX_C_PRIMARY_SOFT
+            With rowRng.Borders(8)   ' xlEdgeTop
+                .LineStyle = EX_XL_CONTINUOUS
+                .Weight = EX_XL_THIN
+                .Color = EX_C_BORDER_STRONG
+            End With
+            With rowRng.Borders(9)   ' xlEdgeBottom
+                .LineStyle = EX_XL_CONTINUOUS
+                .Weight = EX_XL_THIN
+                .Color = EX_C_PRIMARY
+            End With
             With ws.Cells(r, 1)
                 .Font.Name = EX_FONT
                 .Font.Size = 10
@@ -1402,10 +1489,14 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
                 .VerticalAlignment = EX_XL_VALIGN_CENTER
                 .WrapText = True
             End With
-            needH = EX_WrappedHeight(value, totalWidth, 20#)
-            h = EX_WrappedHeight(label, 24#, 20#)
+            needH = EX_WrappedHeight(value, totalWidth, 21#)
+            h = EX_WrappedHeight(label, 24#, 21#)
             If h > needH Then needH = h
             ws.Rows(r).RowHeight = needH
         End If
     Next i
+    If nLines > 0 Then
+        ws.Range(ws.Cells(3, 1), ws.Cells(2 + nLines, 6)).BorderAround LineStyle:=EX_XL_CONTINUOUS, Weight:=EX_XL_MEDIUM, Color:=EX_C_BORDER_STRONG
+    End If
+    EX_FreezeAt ws, "A3"
 End Sub

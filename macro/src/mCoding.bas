@@ -4,18 +4,24 @@ Option Explicit
 ' 看板号 1/2/3 = W + 级别 + 项目号 + 部位 + 5 位流水；看板号 4 不做，固定 "-"。
 ' 无地址数据（address_data_present=false）时按首次出现顺序生成占位码并返回告警。
 
-Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Optional ByVal rulesObj As Object = Nothing, Optional ByVal points As Object = Nothing, Optional ByVal lookup As Variant = Empty) As Collection
+Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Optional ByVal rulesObj As Object = Nothing, Optional ByVal points As Object = Nothing, Optional ByVal lookup As Variant = Empty, Optional ByVal kanbanStarts As Object = Nothing) As Collection
     Dim issues As Collection
     Dim kanban As Object, state As Object, levels As Object, seqs As Object
-    Dim byGroup As Object, byGroupKey As Object, byCode As Object
-    Dim row As Object, rs As Collection
-    Dim g As Variant, gkey As String
-    Dim key1 As String, key2 As String, code As String
-    Dim level2 As String, level3 As String, cat As String
-    Dim grouped As Object
+    Dim byGroup As Object, byGroupKey As Object, byGroupCat As Object, byCode As Object
+    Dim continuous As Collection
+    Dim pureTw As Object, crimpSingles As Object
+    Dim row As Object, rs As Collection, trs As Collection, crs As Collection
+    Dim g As Variant, gkey As String, gcat As String, gCache As String
+    Dim key1 As String, cat As String, tw As String, ck As String
+    Dim w2 As String, w3 As String, fb As String
     Dim lv As Variant, d As Object, startSeq As Long
     Dim addrPresent As Boolean, placeholderUsed As Boolean
     Dim missing As String
+    Dim groundCats As Object, crObj As Object, bridgeIsComplex As Boolean
+    Dim explicitLv As String, welds As Object, hasBridge As Boolean
+    Dim wp As Variant, i As Long, needW3 As Boolean, isMultiWeld As Boolean
+    Dim twBuckets As Object, otherRows As Collection, twWelds As Object
+    Dim anyBlankW2 As Boolean
 
     Set issues = New Collection
     If rulesObj Is Nothing Then Set rulesObj = CFG_RulesObject()
@@ -61,13 +67,45 @@ Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Option
     Next lv
     state.Add "levels", levels
     state.Add "seq", seqs
+    Dim startPfx As Object, startCur As Object, rawStart As String, sp As String, sd As String, sErr As String
+    Set startPfx = NewDict()
+    Set startCur = NewDict()
+    If Not kanbanStarts Is Nothing Then
+        For Each lv In Array("1", "2", "3")
+            rawStart = ""
+            If kanbanStarts.Exists(CStr(lv)) Then
+                rawStart = PyStrip(CStr(kanbanStarts(CStr(lv))))
+            ElseIf kanbanStarts.Exists("W" & CStr(lv)) Then
+                rawStart = PyStrip(CStr(kanbanStarts("W" & CStr(lv))))
+            End If
+            If Len(rawStart) > 0 Then
+                If Not KC_ParseStart(CStr(lv), rawStart, sp, sd, sErr) Then
+                    Err.Raise vbObjectError + 513, "KC_Assign", sErr
+                End If
+                startPfx.Add CStr(lv), sp
+                startCur.Add CStr(lv), sd
+            End If
+        Next lv
+    End If
+    state.Add "startPrefix", startPfx
+    state.Add "startCur", startCur
 
     Set byGroup = NewDict()
     Set byGroupKey = NewDict()
+    Set byGroupCat = NewDict()
     Set byCode = NewDict()
+    Set pureTw = NewDict()
+    Set crimpSingles = NewDict()
+    Set continuous = New Collection  ' 复用为按首次出现顺序存放各单元 Array(kind, key)
 
-    ' 第一遍：按行保序建分组（首次出现顺序）并分配看板 1
+    ' 第一遍：按输出行从上到下顺序分配 W1，并记录所有分组/双绞/合压单元的首次出现顺序
     For Each row In rows
+        key1 = KC_RowStr(row, "图纸号", "")
+        If Not byCode.Exists(key1) Then byCode.Add key1, KC_Code(state, "1", key1)
+        row("看板号1") = byCode(key1)
+        row("看板号2") = "-"
+        row("看板号3") = "-"
+        row("看板号4") = "-"
         g = TR_GroupKey(row, rulesObj)
         If KC_IsGrouped(g) Then
             gkey = KC_Canon(g)
@@ -75,40 +113,188 @@ Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Option
                 Set rs = New Collection
                 byGroup.Add gkey, rs
                 byGroupKey.Add gkey, KC_CacheKey(g)
+                byGroupCat.Add gkey, KC_GroupCat(g)
+                continuous.Add Array("G", gkey)
             End If
             Set rs = byGroup(gkey)
             rs.Add row
+        Else
+            cat = RL_Category(KC_RowStr(row, "材料名称", ""), rulesObj)
+            If cat = "双绞线" Then
+                tw = PyStrip(KC_RowStr(row, "_tw", ""))
+                If Len(tw) = 0 Or tw = "-" Then tw = PyStrip(KC_RowStr(row, "备注", ""))
+                If Len(tw) > 0 And tw <> "-" Then
+                    If Not pureTw.Exists(tw) Then
+                        Set trs = New Collection
+                        pureTw.Add tw, trs
+                        continuous.Add Array("TW", tw)
+                    End If
+                    pureTw(tw).Add row
+                End If
+            Else
+                ck = PyStrip(KC_RowStr(row, "_crimp_key", ""))
+                If Len(ck) > 0 Then
+                    If Not crimpSingles.Exists(ck) Then
+                        Set crs = New Collection
+                        crimpSingles.Add ck, crs
+                        continuous.Add Array("CRIMP", ck)
+                    End If
+                    crimpSingles(ck).Add row
+                End If
+            End If
         End If
-        key1 = KC_RowStr(row, "图纸号", "")
-        If Not byCode.Exists(key1) Then byCode.Add key1, KC_Code(state, "1", key1)
-        row("看板号1") = byCode(key1)
     Next row
 
-    ' 第二遍：每个分组分配看板 2/3（按 byGroup 的插入顺序）
-    For Each lv In byGroup.Keys
-        gkey = CStr(lv)
+    ' 第二遍：严格按 MBOM 从上到下首次出现顺序分配 W2 / W3（首条 W2/W3 即等于首页初始看板）
+    Set groundCats = KC_GroundCats(rulesObj)
+    Set crObj = KC_DictOrEmpty(rulesObj, "complex_weld")
+    bridgeIsComplex = True
+    If crObj.Exists("bridge_is_complex") Then bridgeIsComplex = Truthy(crObj("bridge_is_complex"))
+
+    Dim unitItem As Variant, uKind As String
+    For Each unitItem In continuous
+        uKind = CStr(unitItem(0))
+        If uKind = "TW" Then
+            tw = CStr(unitItem(1))
+            Set trs = pureTw(tw)
+            w2 = KC_Code(state, "2", "TW|" & tw & "|" & KC_MemberSig(trs))
+            For Each row In trs
+                row("看板号2") = w2
+            Next row
+        ElseIf uKind = "CRIMP" Then
+            ck = CStr(unitItem(1))
+            Set crs = crimpSingles(ck)
+            w2 = KC_Code(state, "2", ck)
+            For Each row In crs
+                row("看板号2") = w2
+            Next row
+        Else
+            gkey = CStr(unitItem(1))
         Set rs = byGroup(gkey)
-        cat = RL_Category(KC_RowStr(rs(1), "材料名称", ""), rulesObj)
-        key2 = CStr(byGroupKey(gkey))
-        level2 = KC_Code(state, "2", key2)
-        level3 = KC_GroupLevel3(state, rs, key2, points, rulesObj)
-        For Each row In rs
-            row("看板号2") = level2
-            row("看板号3") = level3
-            row("看板号4") = "-"
-        Next row
-    Next lv
+        gCache = CStr(byGroupKey(gkey))
+        gcat = CStr(byGroupCat(gkey))
+        explicitLv = KC_ExplicitLevels(rs, points)
 
-    ' 单线/双绞线等不在 grouped_categories 的行：只有看板 1
-    Set grouped = RL_GroupedCats(rulesObj)
-    For Each row In rows
-        cat = RL_Category(KC_RowStr(row, "材料名称", ""), rulesObj)
-        If Not grouped.Exists(cat) Then
-            row("看板号2") = "-"
-            row("看板号3") = "-"
-            row("看板号4") = "-"
+        Set welds = NewDict()
+        hasBridge = False
+        For Each row In rs
+            wp = KC_WeldParts(row)
+            If Not ArrIsEmpty(wp) Then
+                If UBound(wp) - LBound(wp) + 1 >= 2 Then hasBridge = True
+                For i = LBound(wp) To UBound(wp)
+                    welds(CStr(wp(i))) = True
+                Next i
+            End If
+        Next row
+
+        If gcat = "双绞压接线" Then
+            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = True
+            Set twBuckets = NewDict()
+            Set otherRows = New Collection
+            For Each row In rs
+                tw = PyStrip(KC_RowStr(row, "_tw", ""))
+                If Len(tw) > 0 And tw <> "-" Then
+                    If Not twBuckets.Exists(tw) Then
+                        Set trs = New Collection
+                        twBuckets.Add tw, trs
+                    End If
+                    twBuckets(tw).Add row
+                Else
+                    otherRows.Add row
+                End If
+            Next row
+            Set twWelds = NewDict()
+            Dim tk As Variant
+            For Each tk In twBuckets.Keys
+                tw = CStr(tk)
+                Set trs = twBuckets(tw)
+                w2 = KC_Code(state, "2", "TW|" & tw & "|" & KC_MemberSig(trs))
+                For Each row In trs
+                    row("看板号2") = w2
+                    wp = KC_WeldParts(row)
+                    If Not ArrIsEmpty(wp) Then
+                        If UBound(wp) - LBound(wp) + 1 = 1 Then twWelds(CStr(wp(LBound(wp)))) = True
+                    End If
+                Next row
+            Next tk
+            If otherRows.Count > 0 Then
+                KC_AssignWeldSidesW2 state, otherRows, twWelds
+            End If
+            If needW3 Then
+                w3 = KC_Code(state, "3", gCache)
+                For Each row In rs
+                    row("看板号3") = w3
+                Next row
+            Else
+                anyBlankW2 = False
+                For Each row In rs
+                    If KC_RowStr(row, "看板号2", "-") = "-" Then anyBlankW2 = True: Exit For
+                Next row
+                If anyBlankW2 Then
+                    fb = KC_Code(state, "2", gCache)
+                    For Each row In rs
+                        If KC_RowStr(row, "看板号2", "-") = "-" Then row("看板号2") = fb
+                    Next row
+                End If
+            End If
+
+        ElseIf (gcat = "搭铁" Or groundCats.Exists(gcat)) And welds.Count > 0 Then
+            ' 压接搭铁：先压接点（各单焊点侧 W2），最后再搭铁（整组 W3）
+            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = True
+            KC_AssignWeldSidesW2 state, rs, Nothing
+            If needW3 Then
+                w3 = KC_Code(state, "3", gCache)
+                For Each row In rs
+                    row("看板号3") = w3
+                Next row
+            Else
+                anyBlankW2 = False
+                For Each row In rs
+                    If KC_RowStr(row, "看板号2", "-") = "-" Then anyBlankW2 = True: Exit For
+                Next row
+                If anyBlankW2 Then
+                    fb = KC_Code(state, "2", gCache)
+                    For Each row In rs
+                        If KC_RowStr(row, "看板号2", "-") = "-" Then row("看板号2") = fb
+                    Next row
+                End If
+            End If
+
+        ElseIf gcat = "压接线" Then
+            isMultiWeld = (welds.Count >= 2) Or (bridgeIsComplex And hasBridge)
+            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = isMultiWeld
+            If needW3 Then
+                If isMultiWeld Then
+                    KC_AssignWeldSidesW2 state, rs, Nothing
+                Else
+                    w2 = KC_Code(state, "2", gCache)
+                    For Each row In rs
+                        row("看板号2") = w2
+                    Next row
+                End If
+                w3 = KC_Code(state, "3", gCache)
+                For Each row In rs
+                    row("看板号3") = w3
+                Next row
+            Else
+                w2 = KC_Code(state, "2", gCache)
+                For Each row In rs
+                    row("看板号2") = w2
+                Next row
+            End If
+
+        Else
+            ' 搭铁单线 / 纯并头搭铁线 / 屏蔽线 / 屏蔽层引线 / 铝线 / 天线 / 气囊总成：整组 W2
+            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = False
+            w2 = KC_Code(state, "2", gCache)
+            If needW3 Then w3 = KC_Code(state, "3", gCache) Else w3 = "-"
+            For Each row In rs
+                row("看板号2") = w2
+                row("看板号3") = w3
+            Next row
         End If
-    Next row
+        End If
+    Next unitItem
 
     placeholderUsed = CBool(state("placeholderUsed"))
     If placeholderUsed Then
@@ -129,22 +315,61 @@ Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Option
     Set KC_Assign = issues
 End Function
 
-' 看板 3：点位表显式指定优先；否则按复杂焊点规则自动判。
-Private Function KC_GroupLevel3(ByVal state As Object, ByVal rs As Collection, ByVal cacheKey As String, ByVal points As Object, ByVal rulesObj As Object) As String
-    Dim explicitAny As Boolean, explicit3 As Boolean
+' 提取行焊点代号列表（按 & 拆分、去空与 "-"、转大写）
+Private Function KC_WeldParts(ByVal row As Object) As Variant
+    Dim raw As String, parts As Variant, p As Variant, s As String
+    Dim col As Collection, arr() As String, i As Long
+    raw = KC_RowStr(row, "焊点代号", "")
+    If Len(raw) = 0 Or raw = "-" Then KC_WeldParts = Array(): Exit Function
+    Set col = New Collection
+    parts = Split(raw, "&")
+    For Each p In parts
+        s = UCase$(PyStrip(CStr(p)))
+        If Len(s) > 0 And s <> "-" Then col.Add s
+    Next p
+    If col.Count = 0 Then KC_WeldParts = Array(): Exit Function
+    ReDim arr(0 To col.Count - 1)
+    For i = 1 To col.Count
+        arr(i - 1) = CStr(col(i))
+    Next i
+    KC_WeldParts = arr
+End Function
+
+' 成员回路签名：去重并按二进制字典序升序排序后以逗号连接
+Private Function KC_MemberSig(ByVal rs As Collection) As String
+    Dim seen As Object, row As Object, code As String
+    Dim arr() As String, k As Variant, i As Long, sorted As Variant
+    Set seen = NewDict()
+    For Each row In rs
+        code = KC_RowStr(row, "图纸号", "")
+        If Not seen.Exists(code) Then seen.Add code, True
+    Next row
+    If seen.Count = 0 Then KC_MemberSig = "": Exit Function
+    ReDim arr(0 To seen.Count - 1)
+    i = 0
+    For Each k In seen.Keys
+        arr(i) = CStr(k)
+        i = i + 1
+    Next k
+    sorted = SortStringArray(arr)
+    KC_MemberSig = Join(sorted, ",")
+End Function
+
+' 查点位表显式指定的看板级别：返回 "" / "2" / "3"（含 "3" 则优先返回 "3"）
+Private Function KC_ExplicitLevels(ByVal rs As Collection, ByVal points As Object) As String
+    Dim has2 As Boolean, has3 As Boolean
     Dim weld As Object, row As Object, info As Object
-    Dim weldCode As String, lvTxt As String, part As Variant
-    Dim parts As Variant, p As Variant
-    explicitAny = False
-    explicit3 = False
+    Dim wp As Variant, i As Long, weldCode As String, lvTxt As String
+    has2 = False
+    has3 = False
     If Not points Is Nothing Then
         Set weld = KC_DictOrEmpty(points, "weld")
         If weld.Count > 0 Then
             For Each row In rs
-                parts = Split(KC_RowStr(row, "焊点代号", ""), "&")
-                For Each p In parts
-                    weldCode = UCase$(PyStrip(CStr(p)))
-                    If Len(weldCode) > 0 And weldCode <> "-" Then
+                wp = KC_WeldParts(row)
+                If Not ArrIsEmpty(wp) Then
+                    For i = LBound(wp) To UBound(wp)
+                        weldCode = CStr(wp(i))
                         If weld.Exists(weldCode) Then
                             Set info = Nothing
                             If IsObject(weld(weldCode)) Then
@@ -152,63 +377,93 @@ Private Function KC_GroupLevel3(ByVal state As Object, ByVal rs As Collection, B
                             End If
                             If Not info Is Nothing Then
                                 If info.Count > 0 Then
-                                    lvTxt = KC_RowStr(info, "level", "")
-                                    If lvTxt = "2" Or lvTxt = "3" Then
-                                        explicitAny = True
-                                        If lvTxt = "3" Then explicit3 = True
-                                    End If
+                                    lvTxt = PyStrip(KC_RowStr(info, "level", ""))
+                                    If lvTxt = "2" Then has2 = True
+                                    If lvTxt = "3" Then has3 = True
                                 End If
                             End If
                         End If
-                    End If
-                Next p
+                    Next i
+                End If
             Next row
         End If
     End If
-    If explicitAny Then
-        If explicit3 Then KC_GroupLevel3 = KC_Code(state, "3", cacheKey) Else KC_GroupLevel3 = "-"
+    If has3 Then
+        KC_ExplicitLevels = "3"
+    ElseIf has2 Then
+        KC_ExplicitLevels = "2"
     Else
-        If KC_IsComplex(rs, rulesObj) Then KC_GroupLevel3 = KC_Code(state, "3", cacheKey) Else KC_GroupLevel3 = "-"
+        KC_ExplicitLevels = ""
     End If
 End Function
 
-' 复杂焊点：类别命中，或最大线径 >= min_gauge。
-Private Function KC_IsComplex(ByVal rs As Collection, ByVal rulesObj As Object) As Boolean
-    Dim cr As Object, cats As Variant, row As Object
-    Dim i As Long, rmat As String, rcat As String
-    Dim minG As Double, best As Double, txt As String, dv As Double
-    Set cr = KC_DictOrEmpty(rulesObj, "complex_weld")
-    cats = Empty
-    If cr.Exists("contains_categories") Then cats = cr("contains_categories")
-    minG = 2.5
-    If cr.Exists("min_gauge") Then
-        If Not IsEmpty(cr("min_gauge")) And Not IsNull(cr("min_gauge")) Then minG = CDbl(cr("min_gauge"))
-    End If
-    If IsArray(cats) Then
-        For Each row In rs
-            rmat = KC_RowStr(row, "材料名称", "")
-            rcat = RL_Category(rmat, rulesObj)
-            For i = LBound(cats) To UBound(cats)
-                If CStr(cats(i)) = rcat Then KC_IsComplex = True: Exit Function
-            Next i
-        Next row
-    End If
-    best = 0#
+' 各单焊点侧子组件 W2 分配（过桥/无焊点/排除焊点留 "-"）
+Private Sub KC_AssignWeldSidesW2(ByRef state As Object, ByVal rs As Collection, ByVal excludeWelds As Object)
+    Dim byWeld As Object, row As Object, wp As Variant, w As String
+    Dim skip As Boolean, wrs As Collection, wk As Variant, w2 As String
+    Set byWeld = NewDict()
     For Each row In rs
-        txt = KC_RowStr(row, "规格", "0")
-        If Len(txt) > 0 Then
-            On Error Resume Next
-            If IsNumeric(txt) Then
-                dv = CDbl(txt)
-                If Err.Number = 0 Then
-                    If dv > best Then best = dv
+        wp = KC_WeldParts(row)
+        skip = True
+        If Not ArrIsEmpty(wp) Then
+            If UBound(wp) - LBound(wp) + 1 = 1 Then
+                w = CStr(wp(LBound(wp)))
+                skip = False
+                If Not excludeWelds Is Nothing Then
+                    If excludeWelds.Exists(w) Then skip = True
                 End If
             End If
-            Err.Clear
-            On Error GoTo 0
+        End If
+        If skip Then
+            row("看板号2") = "-"
+        Else
+            If Not byWeld.Exists(w) Then
+                Set wrs = New Collection
+                byWeld.Add w, wrs
+            End If
+            byWeld(w).Add row
         End If
     Next row
-    KC_IsComplex = (best >= minG)
+    For Each wk In byWeld.Keys
+        w = CStr(wk)
+        Set wrs = byWeld(w)
+        w2 = KC_Code(state, "2", "WELD|" & w & "|" & KC_MemberSig(wrs))
+        For Each row In wrs
+            row("看板号2") = w2
+        Next row
+    Next wk
+End Sub
+
+Private Function KC_GroundCats(ByVal rulesObj As Object) As Object
+    Dim d As Object, gg As Object, arr As Variant, i As Long
+    Set d = NewDict()
+    Set gg = KC_DictOrEmpty(rulesObj, "ground_grouping")
+    If gg.Exists("material_categories") Then
+        arr = gg("material_categories")
+        If IsArray(arr) Then
+            If Not ArrIsEmpty(arr) Then
+                For i = LBound(arr) To UBound(arr)
+                    d(CStr(arr(i))) = True
+                Next i
+            End If
+        End If
+    End If
+    If d.Count = 0 Then
+        d("搭铁单线") = True
+        d("压接搭铁线") = True
+        d("并头搭铁线") = True
+    End If
+    Set KC_GroundCats = d
+End Function
+
+Private Function KC_GroupCat(ByVal g As Variant) As String
+    If IsArray(g) Then
+        If Not ArrIsEmpty(g) Then
+            KC_GroupCat = KC_ScalarStr(g(LBound(g)))
+            Exit Function
+        End If
+    End If
+    KC_GroupCat = KC_ScalarStr(g)
 End Function
 
 ' 项目号：按 kanban.project_from 从 meta 字段切片；失败用 fallback。
@@ -269,7 +524,14 @@ Private Function KC_Code(ByRef state As Object, ByVal lv As String, ByVal cacheK
     code = ""
     If CBool(state("lookupProvided")) Then code = KC_LookupCode(state, lv, cacheKey)
     If Len(code) = 0 Then
-        If CBool(state("addressPresent")) Then
+        Dim spDict As Object, scDict As Object, curDigs As String
+        Set spDict = state("startPrefix")
+        Set scDict = state("startCur")
+        If scDict.Exists(lv) Then
+            curDigs = CStr(scDict(lv))
+            code = CStr(spDict(lv)) & curDigs
+            scDict(lv) = KC_IncDigits(curDigs)
+        ElseIf CBool(state("addressPresent")) Then
             code = "-"
         Else
             state("placeholderUsed") = True
@@ -442,4 +704,58 @@ Private Function KC_MakeIssue(ByVal level As String, ByVal code As String, ByVal
     d.Add "field", fieldVal
     d.Add "sheet", ""
     Set KC_MakeIssue = d
+End Function
+
+' 解析完整初始看板号（如 W1T09Y1100001）：必须以 W1/W2/W3 开头且以数字流水结尾。
+Public Function KC_ParseStart(ByVal lv As String, ByVal raw As String, ByRef outPrefix As String, ByRef outDigits As String, ByRef outErr As String) As Boolean
+    Dim s As String, expected As String, pos As Long, ch As String
+    outPrefix = "": outDigits = "": outErr = ""
+    s = UCase$(PyStrip(raw))
+    expected = "W" & lv
+    If Len(s) = 0 Then
+        outErr = "请填写 " & expected & " 完整初始看板号（如 " & expected & "T09Y1100001）"
+        Exit Function
+    End If
+    If Left$(s, Len(expected)) <> expected Then
+        outErr = expected & " 初始看板必须以 " & expected & " 开头（如 " & expected & "T09Y1100001），当前为：" & s
+        Exit Function
+    End If
+    pos = Len(s)
+    Do While pos > 2
+        ch = Mid$(s, pos, 1)
+        If ch >= "0" And ch <= "9" Then
+            pos = pos - 1
+        Else
+            Exit Do
+        End If
+    Loop
+    outPrefix = Left$(s, pos)
+    outDigits = Mid$(s, pos + 1)
+    If Len(outDigits) = 0 Then
+        outErr = expected & " 初始看板必须以数字流水号结尾（如 " & expected & "T09Y1100001），当前为：" & s
+        Exit Function
+    End If
+    KC_ParseStart = True
+End Function
+
+' 十进制字符串加 1（保前导零宽度、任意长度不溢出）。
+Public Function KC_IncDigits(ByVal digits As String) As String
+    Dim n As Long, i As Long, d As Long, carry As Long, res As String
+    n = Len(digits)
+    If n = 0 Then KC_IncDigits = "1": Exit Function
+    carry = 1
+    res = digits
+    For i = n To 1 Step -1
+        d = (Asc(Mid$(res, i, 1)) - 48) + carry
+        If d >= 10 Then
+            Mid$(res, i, 1) = "0"
+            carry = 1
+        Else
+            Mid$(res, i, 1) = Chr$(48 + d)
+            carry = 0
+            Exit For
+        End If
+    Next i
+    If carry > 0 Then res = "1" & res
+    KC_IncDigits = res
 End Function

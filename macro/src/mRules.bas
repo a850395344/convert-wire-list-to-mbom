@@ -6,62 +6,70 @@ Option Explicit
 
 ' ============================================================ 公开接口
 
+Private mColorRulesRef As Object
+Private mColorDict As Object
+Private mWeldRulesRef As Object
+Private mWeldCatsCache As Object
+Private mGroupedRulesRef As Object
+Private mGroupedCatsCache As Object
+Private mMatOrderRulesRef As Object
+Private mMatOrderCache As Object
+
 ' 返回内置 gRules 对象（字典）。
 Public Function RL_Rules() As Object
     Set RL_Rules = CFG_RulesObject()
 End Function
 
+Private Function RL_GetColorDict(ByVal r As Object) As Object
+    Dim codes As Variant, pair As Variant, k As String, v As String
+    If Not mColorDict Is Nothing Then
+        If r Is mColorRulesRef Then
+            Set RL_GetColorDict = mColorDict
+            Exit Function
+        End If
+    End If
+    Set mColorDict = NewDict()
+    Set mColorRulesRef = r
+    If r.Exists("color_codes") Then
+        If IsArray(r("color_codes")) Then
+            codes = r("color_codes")
+            For Each pair In codes
+                If IsArray(pair) Then
+                    If UBound(pair) >= LBound(pair) + 1 Then
+                        k = RL_Str(pair(0))
+                        v = RL_Str(pair(1))
+                        If Not mColorDict.Exists(k) Then mColorDict.Add k, v
+                    End If
+                End If
+            Next pair
+        End If
+    End If
+    Set RL_GetColorDict = mColorDict
+End Function
+
 ' 线色代码 -> 中文（Gr→灰，B/W→黑/白）。未知颜色原样返回。
 Public Function RL_ColorCn(ByVal code As String, Optional ByVal rulesObj As Object = Nothing) As String
-    Dim r As Object, s As String, codes As Variant, pair As Variant
-    Dim parts() As String, rawParts() As String, i As Long, j As Long
-    Dim p As String, k As String, v As String, hit As String, out As String
-    Dim outParts() As String, nOut As Long
+    Dim r As Object, s As String, cmap As Object
+    Dim parts() As String, rawParts() As String, i As Long
+    Dim p As String, out As String, nOut As Long
     Set r = RL_RulesOr(rulesObj)
     s = RL_Strip(code)
     If Len(s) = 0 Or s = "-" Then
         RL_ColorCn = "-"
         Exit Function
     End If
-    If r.Exists("color_codes") Then
-        If IsArray(r("color_codes")) Then codes = r("color_codes")
-    End If
+    Set cmap = RL_GetColorDict(r)
     s = Replace(s, ChrW(65295), "/")   ' ／ -> /
     rawParts = Split(s, "/")
     nOut = 0
-    If IsArray(codes) Then
-        For i = LBound(rawParts) To UBound(rawParts)
-            p = RL_Strip(rawParts(i))
-            If Len(p) > 0 Then
-                hit = "-"
-                For Each pair In codes
-                    If IsArray(pair) Then
-                        If UBound(pair) >= LBound(pair) + 1 Then
-                            k = RL_Str(pair(0))
-                            v = RL_Str(pair(1))
-                            If StrComp(p, k, vbBinaryCompare) = 0 Then
-                                hit = v
-                                Exit For
-                            End If
-                        End If
-                    End If
-                Next pair
-                ReDim Preserve parts(0 To nOut)
-                If hit <> "-" Then parts(nOut) = hit Else parts(nOut) = p
-                nOut = nOut + 1
-            End If
-        Next i
-    Else
-        ' 无颜色代码表时，未知颜色也原样返回。
-        For i = LBound(rawParts) To UBound(rawParts)
-            p = RL_Strip(rawParts(i))
-            If Len(p) > 0 Then
-                ReDim Preserve parts(0 To nOut)
-                parts(nOut) = p
-                nOut = nOut + 1
-            End If
-        Next i
-    End If
+    For i = LBound(rawParts) To UBound(rawParts)
+        p = RL_Strip(rawParts(i))
+        If Len(p) > 0 Then
+            ReDim Preserve parts(0 To nOut)
+            If cmap.Exists(p) Then parts(nOut) = CStr(cmap(p)) Else parts(nOut) = p
+            nOut = nOut + 1
+        End If
+    Next i
     If nOut > 0 Then
         ReDim Preserve parts(0 To nOut - 1)
         out = Join(parts, "/")
@@ -192,6 +200,12 @@ End Function
 Public Function RL_WeldCats(Optional ByVal rulesObj As Object = Nothing) As Object
     Dim r As Object, src As Variant, d As Object, x As Variant
     Set r = RL_RulesOr(rulesObj)
+    If Not mWeldCatsCache Is Nothing Then
+        If r Is mWeldRulesRef Then
+            Set RL_WeldCats = mWeldCatsCache
+            Exit Function
+        End If
+    End If
     If r.Exists("weld_categories") Then
         src = r("weld_categories")
     Else
@@ -203,6 +217,8 @@ Public Function RL_WeldCats(Optional ByVal rulesObj As Object = Nothing) As Obje
             d(RL_Str(x)) = True
         Next x
     End If
+    Set mWeldRulesRef = r
+    Set mWeldCatsCache = d
     Set RL_WeldCats = d
 End Function
 
@@ -210,6 +226,12 @@ End Function
 Public Function RL_GroupedCats(Optional ByVal rulesObj As Object = Nothing) As Object
     Dim r As Object, src As Variant, d As Object, x As Variant
     Set r = RL_RulesOr(rulesObj)
+    If Not mGroupedCatsCache Is Nothing Then
+        If r Is mGroupedRulesRef Then
+            Set RL_GroupedCats = mGroupedCatsCache
+            Exit Function
+        End If
+    End If
     If r.Exists("grouped_categories") Then
         src = r("grouped_categories")
     Else
@@ -221,13 +243,21 @@ Public Function RL_GroupedCats(Optional ByVal rulesObj As Object = Nothing) As O
             d(RL_Str(x)) = True
         Next x
     End If
+    Set mGroupedRulesRef = r
+    Set mGroupedCatsCache = d
     Set RL_GroupedCats = d
 End Function
 
 ' material_order -> Dictionary(材料类别 -> 0-based 序号)。供排序使用（rules.py 无此函数，便利辅助）。
 Public Function RL_MaterialOrder(Optional ByVal rulesObj As Object = Nothing) As Object
-    Dim r As Object, src As Variant, d As Object, x As Variant, i As Long
+    Dim r As Object, src As Variant, d As Object, i As Long
     Set r = RL_RulesOr(rulesObj)
+    If Not mMatOrderCache Is Nothing Then
+        If r Is mMatOrderRulesRef Then
+            Set RL_MaterialOrder = mMatOrderCache
+            Exit Function
+        End If
+    End If
     Set d = NewDict()
     If r.Exists("material_order") Then
         If IsArray(r("material_order")) Then
@@ -237,6 +267,8 @@ Public Function RL_MaterialOrder(Optional ByVal rulesObj As Object = Nothing) As
             Next i
         End If
     End If
+    Set mMatOrderRulesRef = r
+    Set mMatOrderCache = d
     Set RL_MaterialOrder = d
 End Function
 

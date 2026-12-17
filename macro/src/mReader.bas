@@ -18,16 +18,17 @@ Private gNC As Long
 
 ' ============================================================ 公开入口
 
-Public Function RD_Read(ByVal srcPath As String, Optional ByVal templateId As String = "") As Object
+Public Function RD_Read(ByVal srcPath As String, Optional ByVal templateId As String = "", Optional ByVal sheetNameArg As String = "", Optional ByVal allowPrompt As Boolean = False) As Object
     Dim res As Object, meta As Object, recs As Collection, variants As Variant
     Dim wb As Object, ws As Object, names() As String
     Dim oldSU As Boolean, oldEE As Boolean, oldDA As Boolean, stateSaved As Boolean
     Dim stage As String, errNum As Long, errDesc As String
-    Dim chosen As Long, sheetName As String, sheetDirect As Boolean
+    Dim chosen As Long, sheetName As String, sheetDirect As Boolean, cancelled As Boolean
     Dim i As Long, nSheets As Long
 
     Set res = NewDict()
     res("ok") = False
+    res("cancelled") = False
     res("error") = ""
     Set meta = NewDict()
     Set res("meta") = meta
@@ -86,13 +87,38 @@ Public Function RD_Read(ByVal srcPath As String, Optional ByVal templateId As St
     stage = "select"
     sheetDirect = False
     sheetName = ""
-    If RD_SelectTemplateSheet(names, nSheets, chosen, sheetName, sheetDirect, res) Then
-        ' 已经明确选定或已写入错误信息
+    sheetNameArg = RD_Strip(sheetNameArg)
+    If Len(sheetNameArg) > 0 Then
+        For i = 0 To nSheets - 1
+            If StrComp(names(i), sheetNameArg, vbTextCompare) = 0 Then
+                chosen = i
+                sheetName = names(i)
+                sheetDirect = True
+                Exit For
+            End If
+        Next i
+        If Not sheetDirect Then
+            res("error") = "找不到指定工作表「" & sheetNameArg & "」"
+            GoTo Clean
+        End If
+    End If
+    If Not sheetDirect Then
+        If RD_SelectTemplateSheet(names, nSheets, chosen, sheetName, sheetDirect, res) Then
+            ' 已经明确选定或已写入错误信息
+        End If
     End If
     If Len(CStr(res("error"))) > 0 Then GoTo Clean
     If Not sheetDirect Then
         W2M_Trace "RD_Read: inspecting sheets"
         chosen = RD_InspectAndChoose(wb, names, nSheets)
+        If allowPrompt And nSheets > 1 Then
+            chosen = RD_PromptSheet(names, nSheets, chosen, cancelled)
+            If cancelled Then
+                res("cancelled") = True
+                res("error") = "已取消选择工作表"
+                GoTo Clean
+            End If
+        End If
         sheetName = names(chosen)
     End If
     W2M_Trace "RD_Read: chosen sheet index=" & CStr(chosen) & " name=" & sheetName
@@ -144,7 +170,7 @@ Public Function RD_Read(ByVal srcPath As String, Optional ByVal templateId As St
     Dim variantCount As Long
     variantCount = RD_ArrCount(variants)
     If variantCount = 0 And RD_RequireVariants() Then
-        res("error") = "模板没有配置变体列（variants.start_col/count）"
+        res("error") = "模板未定义配置列（variants.start_col/count）"
         GoTo Clean
     End If
 
@@ -356,7 +382,51 @@ Private Function RD_SelectTemplateSheet(ByRef names() As String, ByVal nSheets A
     RD_SelectTemplateSheet = False
 End Function
 
-' 自动挑选 Sheet：对每个 Sheet 读取前 max_scan+200 行原始网格（不填合并）评分。
+Private Function RD_PromptSheet(ByRef names() As String, ByVal nSheets As Long, ByVal recIdx As Long, ByRef cancelled As Boolean) As Long
+    Dim msg As String, i As Long, ans As String, idx As Long, oldScr As Boolean
+    cancelled = False
+    msg = "检测到该线表工作簿共有 " & CStr(nSheets) & " 个工作表，请输入要导入的工作表序号（或完整表名）：" & vbLf & vbLf
+    For i = 0 To nSheets - 1
+        msg = msg & CStr(i + 1) & ". " & names(i)
+        If i = recIdx Then msg = msg & "  [推荐：检测到线表表头]"
+        msg = msg & vbLf
+    Next i
+    msg = msg & vbLf & "提示：直接确定使用默认推荐序号，点击“取消”中止导入。"
+    oldScr = Application.ScreenUpdating
+    Application.ScreenUpdating = True
+    Do
+        ans = InputBox(msg, "选择线表工作表", CStr(recIdx + 1))
+        If StrPtr(ans) = 0 Then
+            cancelled = True
+            Application.ScreenUpdating = oldScr
+            Exit Function
+        End If
+        ans = RD_Strip(ans)
+        If Len(ans) = 0 Then
+            cancelled = True
+            Application.ScreenUpdating = oldScr
+            Exit Function
+        End If
+        If RD_IsAsciiDigits(ans) Then
+            idx = CLng(Val(ans))
+            If idx >= 1 And idx <= nSheets Then
+                Application.ScreenUpdating = oldScr
+                RD_PromptSheet = idx - 1
+                Exit Function
+            End If
+        End If
+        For i = 0 To nSheets - 1
+            If StrComp(names(i), ans, vbTextCompare) = 0 Then
+                Application.ScreenUpdating = oldScr
+                RD_PromptSheet = i
+                Exit Function
+            End If
+        Next i
+        MsgBox "未找到序号或名称为“" & ans & "”的工作表，请输入 1~" & CStr(nSheets) & " 之间的序号或准确表名。", vbExclamation, "选择线表工作表"
+    Loop
+End Function
+
+' 自动挑选 Sheet：对每个 Sheet 读取前 max_scan+25 行原始网格（不填合并）评分。
 Private Function RD_InspectAndChoose(ByVal wb As Object, ByRef names() As String, ByVal nSheets As Long) As Long
     Dim req As Variant, maxScan As Long, preferredIdx As Long
     Dim idx As Long, ws As Object, found As Boolean, hIdx As Long, col As Object
@@ -372,7 +442,7 @@ Private Function RD_InspectAndChoose(ByVal wb As Object, ByRef names() As String
     anyBest = False: bestIdx = 0
     For idx = 0 To nSheets - 1
         Set ws = wb.Worksheets(idx + 1)
-        RD_LoadGrid ws, maxScan + 200, False
+        RD_LoadGrid ws, maxScan + 25, False
         W2M_Trace "Inspect: sheet idx=" & CStr(idx) & " loaded nr=" & CStr(gNR) & " nc=" & CStr(gNC)
         found = False
         If gNR > 0 And gNC > 0 Then
@@ -484,11 +554,22 @@ Private Sub RD_FillMerges(ByVal ws As Object, ByVal ur As Object, ByVal baseR As
     On Error GoTo 0
     If Not needScan Then Exit Sub
 
-    Dim r As Long, c As Long, hasVal As Boolean, scanRow As Boolean
-    Dim rowRng As Object, rowM As Variant, cell As Object, cm As Variant, ma As Object
+    Dim r As Long, c As Long, hasVal As Boolean, scanRow As Boolean, scanEnd As Long
+    Dim rowRng As Object, rowM As Variant, dataM As Variant, cell As Object, cm As Variant, ma As Object
     Dim absRow As Long, absCol As Long, top As String
     Dim rr As Long, cc As Long, tr As Long, tc As Long, areaR As Long, areaC As Long
-    For r = 0 To gNR - 1
+    scanEnd = gNR - 1
+    If gNR > baseR + 60 Then
+        On Error Resume Next
+        Err.Clear
+        dataM = ws.Range(ws.Cells(baseR + 60, baseC), ws.Cells(gNR, baseC + gNC - 1)).MergeCells
+        If Err.Number = 0 And VarType(dataM) = vbBoolean Then
+            If Not CBool(dataM) Then scanEnd = 59
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End If
+    For r = 0 To scanEnd
         hasVal = False
         For c = 0 To gNC - 1
             If Len(gGrid(r, c)) > 0 Then
@@ -1212,7 +1293,7 @@ Private Sub RD_VariantCols(ByVal hdrRow1 As Long, ByVal col As Object, ByRef out
                 tmpIdx(j) = i0
                 If mapped.Exists(i0 + 1) Then overlap = True
                 nm = RD_NormHeader(gGrid(hdrRow1 - 1, i0))
-                If Len(nm) = 0 Then nm = "变体" & CStr(j + 1)
+                If Len(nm) = 0 Then nm = "配置" & CStr(j + 1)
                 tmpNames(j) = nm
             Next j
             If Not overlap Then

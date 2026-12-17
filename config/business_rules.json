@@ -407,11 +407,11 @@
   "complex_weld": {
     "contains_categories": [
       "双绞压接线",
-      "屏蔽线",
-      "屏蔽层引线"
+      "压接搭铁线"
     ],
-    "min_gauge": 2.5,
-    "comment": "复杂焊点判据（对应看板3）"
+    "bridge_is_complex": true,
+    "min_gauge": null,
+    "comment": "复杂焊点判据（对应看板3）：双绞压接大组、含过桥多焊点压接大组、压接搭铁组；与线径大小无关"
   },
   "mbom_output": {
     "sheet_names": {

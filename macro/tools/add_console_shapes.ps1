@@ -13,11 +13,11 @@ try {
             if ($sh.Name -eq $old) { $sh.Delete() }
         }
     }
-    function Add-Button([string]$name, [string]$caption, [string]$addr, [double]$width, [double]$height, [int]$fillRgb, [int]$lineVisible, [int]$lineRgb, [int]$textRgb, [double]$fontSize, [bool]$bold, [string]$action, [bool]$rightAlign) {
+    function Add-Button([string]$name, [string]$caption, [string]$addr, [double]$width, [double]$height, [int]$fillRgb, [int]$lineVisible, [int]$lineRgb, [double]$lineWeight, [int]$textRgb, [double]$fontSize, [bool]$bold, [string]$action, [bool]$rightAlign) {
         $rng = $ws.Range($addr)
         $w = [double]$width
         $h = [double]$height
-        if ($rightAlign) { $left = [double]$rng.Left + [double]$rng.Width - $w - 4.0 }
+        if ($rightAlign) { $left = [double]$rng.Left + [double]$rng.Width - $w - 2.0 }
         else { $left = [double]$rng.Left + ([double]$rng.Width - $w) / 2.0 }
         $top = [double]$rng.Top + ([double]$rng.Height - $h) / 2.0
         $shape = $ws.Shapes.AddShape(5, $left, $top, $w, $h)
@@ -26,8 +26,8 @@ try {
         $shape.Fill.Solid()
         $shape.Fill.ForeColor.RGB = $fillRgb
         $shape.Line.Visible = $lineVisible
-        if ($lineVisible -ne 0) { $shape.Line.ForeColor.RGB = $lineRgb; $shape.Line.Weight = 0.75 }
-        try { $shape.Adjustments.Item(1) = 0.12 } catch {}
+        if ($lineVisible -ne 0) { $shape.Line.ForeColor.RGB = $lineRgb; $shape.Line.Weight = $lineWeight }
+        try { $shape.Adjustments.Item(1) = 0.14 } catch {}
         try {
             $shape.TextFrame2.TextRange.Text = $caption
             $shape.TextFrame2.TextRange.Font.Name = 'Microsoft YaHei'
@@ -41,30 +41,37 @@ try {
         $shape.OnAction = $action
         Write-Output ("shape={0} action={1} left={2:N1} top={3:N1} w={4:N1} h={5:N1}" -f $shape.Name, $shape.OnAction, $shape.Left, $shape.Top, $shape.Width, $shape.Height)
     }
-    $primaryFill = 6511631
-    $primaryText = 16777215
-    $whiteFill = 16777215
-    $softFill = 16053480
-    $secondaryText = 7168082
-    $strongLine = 14800331
+    # BGR integer RGB values matching Executive Slate-Navy business tokens
+    $primaryFill   = 6240798   # #1E3A5F
+    $whiteFill     = 16777215  # #FFFFFF
+    $softFill      = 16183787  # #EBF1F6
+    $primaryText   = 3877150   # #1E293B
+    $secondaryText = 6903111   # #475569
+    $strongLine    = 14800331  # #CBD5E1
+
     function TextOf([int[]]$codes) { -join ($codes | ForEach-Object { [char]$_ }) }
-    $capClear = TextOf @(0x6E05,0x9664,0x5DF2,0x9009)
-    $capWire = (TextOf @(0x9009,0x62E9,0x7EBF,0x8868)) + [char]0x2026
-    $capEbom = (TextOf @(0x9009,0x62E9)) + ' EBOM' + [char]0x2026
-    $capPoints = (TextOf @(0x9009,0x62E9,0x70B9,0x4F4D,0x8868)) + [char]0x2026
-    $capPointsTpl = (TextOf @(0x4E0B,0x8F7D,0x70B9,0x4F4D,0x8868,0x6A21,0x672F))
-    $capChangelog = (TextOf @(0x724C,0x65D3,0x65E5,0x6027))
-    $capPasteWire = (TextOf @(0x7C98,0x8D34,0x7EBF,0x8868,0x5E76,0x751F,0x6210))
+    $capClear     = TextOf @(0x6E05,0x9664,0x5DF2,0x9009)
+    $capWire      = (TextOf @(0x9009,0x62E9,0x7EBF,0x8868)) + [char]0x2026
+    $capEbom      = (TextOf @(0x9009,0x62E9)) + ' EBOM' + [char]0x2026
+    $capPoints    = (TextOf @(0x9009,0x62E9,0x70B9,0x4F4D,0x8868)) + [char]0x2026
+    $capPointsTpl = TextOf @(0x4E0B,0x8F7D,0x70B9,0x4F4D,0x8868,0x6A21,0x677F)
+    $capPasteWire = TextOf @(0x7C98,0x8D34,0x7EBF,0x8868,0x5E76,0x751F,0x6210)
     $capPasteEbom = (TextOf @(0x7C98,0x8D34)) + ' EBOM'
-    $capGenerate = (TextOf @(0x751F,0x6210)) + ' MBOM'
-    Add-Button 'btnClearSelections' $capClear 'K5:L5' 78.0 20.0 $whiteFill 1 $strongLine $secondaryText 9.0 $false 'W2M_ClearSelections' $true
-    Add-Button 'btnPickWirelist' $capWire 'K7:L9' 136.0 26.0 $primaryFill 0 0 $primaryText 10.5 $true 'W2M_PickWirelist' $false
-    Add-Button 'btnPickEbom' $capEbom 'K11:L13' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PickEbom' $false
-    Add-Button 'btnPickPoints' $capPoints 'K15:L17' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PickPoints' $false
-    Add-Button 'btnDownloadPointsTpl' $capPointsTpl 'K19:L19' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_DownloadPointsTpl' $false
-    Add-Button 'btnPasteWirelist' $capPasteWire 'K42:L43' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PasteWirelist' $false
-    Add-Button 'btnPasteEbom' $capPasteEbom 'K48:L49' 136.0 26.0 $softFill 1 $strongLine $primaryFill 10.0 $true 'W2M_PasteEbom' $false
-    Add-Button 'btnGenerateMbom' $capGenerate 'C25:D26' 204.0 34.0 $primaryFill 0 0 $primaryText 14.0 $true 'W2M_Generate' $false
+    $capGenerate  = (TextOf @(0x751F,0x6210)) + ' MBOM'
+
+    # 3-tier button hierarchy:
+    # Tier 1 (Solid Primary): btnGenerateMbom
+    # Tier 2 (Soft Teal Highlighted Secondary): btnPickWirelist, btnPasteWirelist
+    # Tier 3 (Clean White Outlined Secondary): btnPickEbom, btnPickPoints, btnDownloadPointsTpl, btnPasteEbom, btnClearSelections
+    Add-Button 'btnClearSelections'   $capClear     'K6:L6'   82.0  20.0 $whiteFill   1 $strongLine  0.75 $secondaryText  9.0  $false 'W2M_ClearSelections'   $true
+    Add-Button 'btnPickWirelist'      $capWire      'K8:L10'  136.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    10.0 $true  'W2M_PickWirelist'      $false
+    Add-Button 'btnPickEbom'          $capEbom      'K12:L14' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PickEbom'          $false
+    Add-Button 'btnDownloadPointsTpl' $capPointsTpl 'I16:J18' 124.0 28.0 $whiteFill   1 $strongLine  0.75 $secondaryText  9.5  $false 'W2M_DownloadPointsTpl' $false
+    Add-Button 'btnPickPoints'        $capPoints    'K16:L18' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PickPoints'        $false
+    Add-Button 'btnPasteWirelist'     $capPasteWire 'F23:G25' 136.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    10.0 $true  'W2M_PasteWirelist'     $false
+    Add-Button 'btnPasteEbom'         $capPasteEbom 'K23:L25' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PasteEbom'         $false
+    Add-Button 'btnGenerateMbom'      $capGenerate  'C36:D37' 216.0 36.0 $primaryFill 0 0            0.0  $whiteFill      13.5 $true  'W2M_Generate'          $false
+
     $wb.Save()
     Write-Output ('shapes=' + $ws.Shapes.Count)
 }

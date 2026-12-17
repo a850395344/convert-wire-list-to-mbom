@@ -15,7 +15,7 @@ Public Function PL_NewIssue(ByVal level As String, ByVal code As String, ByVal m
     Set PL_NewIssue = d
 End Function
 
-Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As String = "", Optional ByVal pointsPath As String = "", Optional ByVal templateId As String = "") As Object
+Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As String = "", Optional ByVal pointsPath As String = "", Optional ByVal templateId As String = "", Optional ByVal wireSheet As String = "", Optional ByVal ebomSheet As String = "", Optional ByVal cachedRd As Object = Nothing, Optional ByVal cachedEbom As Object = Nothing, Optional ByVal cachedPoints As Object = Nothing, Optional ByVal kanbanStarts As Object = Nothing) As Object
     Dim rules As Object, res As Object, rd As Object, meta As Object
     Dim variants As Variant, records As Collection, points As Object, maps As Object, pts As Object, ebom As Object
     Dim build As Object, rows As Collection, stats As Object, crimp As Object, coder As Collection
@@ -54,8 +54,13 @@ Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As Strin
         GoTo FatalExit
     End If
 
-    UI_Progress 5, "读取线表：" & FileNameOnly(srcPath)
-    Set rd = RD_Read(srcPath, templateId)
+    If Not cachedRd Is Nothing Then
+        UI_Progress 10, "复用已读取线表：" & FileNameOnly(srcPath)
+        Set rd = cachedRd
+    Else
+        UI_Progress 5, "读取线表：" & FileNameOnly(srcPath)
+        Set rd = RD_Read(srcPath, templateId, wireSheet, False)
+    End If
     If Not CBool(rd("ok")) Then
         ex = CStr(rd("error"))
         allIssues.Add PL_NewIssue("error", "READ_FAIL", ex, Null, "")
@@ -72,7 +77,11 @@ Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As Strin
     ' Optional points table
     Set points = Nothing
     If Len(Trim$(pointsPath)) > 0 Then
-        Set pts = PT_Load(pointsPath)
+        If Not cachedPoints Is Nothing Then
+            Set pts = cachedPoints
+        Else
+            Set pts = PT_Load(pointsPath)
+        End If
         If Not CBool(pts("ok")) Then
             ex = CStr(pts("error"))
             allIssues.Add PL_NewIssue("error", "POINTS_FAIL", ex, Null, "")
@@ -85,7 +94,11 @@ Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As Strin
     ' Optional EBOM maps
     Set ebom = Nothing
     If Len(Trim$(ebomPath)) > 0 Then
-        Set ebom = EB_Load(ebomPath)
+        If Not cachedEbom Is Nothing Then
+            Set ebom = cachedEbom
+        Else
+            Set ebom = EB_Load(ebomPath, ebomSheet, False)
+        End If
         If Not CBool(ebom("ok")) Then
             ex = CStr(ebom("error"))
             allIssues.Add PL_NewIssue("error", "EBOM_FAIL", ex, Null, "")
@@ -121,10 +134,13 @@ Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As Strin
 
     UI_Progress 65, "生成看板号"
     stage = "KC_Assign"
-    Set coder = KC_Assign(rows, meta, rules, points)
+    Set coder = KC_Assign(rows, meta, rules, points, Empty, kanbanStarts)
     W2M_Trace "PL_Run: KC_Assign returned"
     Set res("kanbanIssues") = coder
     stats.Add "kanban_placeholder", (coder.Count > 0)
+    If Not kanbanStarts Is Nothing Then
+        If kanbanStarts.Count > 0 Then stats.Add "kanban_starts", kanbanStarts
+    End If
 
     UI_Progress 75, "相同物料聚合"
     stage = "AG_Aggregate"
