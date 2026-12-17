@@ -135,16 +135,29 @@ def load_ebom(path: str | Path) -> EbomMaps:
 
 
 def _is_point_end(row: dict, side: str, rules: dict) -> bool:
-    """压接/搭铁端：孔位 R/L，或护套是 BDS/GB 点。"""
+    """压接/搭铁端：孔位 R/L，或护套是 BDS/GB 点（需补端子）。"""
     if is_rl(row.get("孔位" + side), rules):
         return True
     point = _norm(row.get("护套" + side))
     return bool(point) and point.startswith(("GB", "BDS"))
 
 
-def _is_press_point(row: dict, side: str) -> bool:
-    """压接钉端：当前 EBOM 用 BDS 前缀；GB 搭铁不填处理方式。"""
-    return _norm(row.get("护套" + side)).startswith("BDS")
+def _is_press_point(row: dict, side: str, rules: dict | None = None) -> bool:
+    """压接点端（EBOM 可补处理方式）：非搭铁的压接端，不再限定 BDS 前缀。
+
+    压接点包括孔位 R/L 的端点以及 BDS 压接钉；SP/SC/SPAU 等非 BDS 点位同样适用。
+    GB 开头的搭铁点不填处理方式。超声波焊接若 EBOM 无端子记录则自然保持 '-'。
+    """
+    point = _norm(row.get("护套" + side))
+    if not point or point == "-" or point.startswith("GB"):
+        return False
+    return _is_point_end(row, side, rules or {})
+
+
+def _is_press_point_code(point: str) -> bool:
+    """焊点代号中的单个点位是否为可补处理方式的非搭铁压接点。"""
+    pt = _norm(point)
+    return bool(pt) and pt != "-" and not pt.startswith("GB")
 
 
 def _bridge_weld_points(row: dict, sep: str) -> list[str]:
@@ -236,17 +249,18 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
         sep = str(rules.get("weld", {}).get("bridge_separator", "&"))
         bridge_points = _bridge_weld_points(row, sep)
         if bridge_points:
-            # 多焊点过桥线（如 BDS010&BDS012）：按焊点顺序用 & 拼接两侧工艺与 Jetty 码
+            # 多焊点过桥线（BDS/SP/SC/SPAU…均可）：按焊点顺序用 & 全量拼接，同值也不去重。
+            # 任一点 EBOM 无端子记录（如超声波焊接）用 '-' 占位；GB 搭铁点不参与处理方式。
             press_items = [
-                maps.terminal_by_point.get(pt) if pt.startswith("BDS") else None
+                maps.terminal_by_point.get(pt) if _is_press_point_code(pt) else None
                 for pt in bridge_points
             ]
             if any(press_items):
                 row["处理方式"] = _join_ebom_field(press_items, "spn", sep)
                 row["处理方式Jetty码"] = _join_ebom_field(press_items, "jetty", sep)
                 stats["处理方式已填"] += 1
-            elif any(pt.startswith("BDS") for pt in bridge_points) or any(
-                _is_press_point(row, s) for s in ("1", "2")
+            elif any(_is_press_point_code(pt) for pt in bridge_points) or any(
+                _is_press_point(row, s, rules) for s in ("1", "2")
             ):
                 stats["处理方式缺失"] += 1
 
@@ -259,7 +273,7 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
                 stats["绝缘方式缺失"] += 1
             continue
 
-        # 处理方式：仅压接钉 BDS 端子
+        # 处理方式：所有非搭铁压接点（孔位 R/L 或 BDS 等），只要 EBOM terminal_by_point 有记录
         point_terms = []
         point_procs = []
         for side in ("1", "2"):
@@ -273,13 +287,13 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
             if p:
                 point_procs.append((side, point, p))
 
-        press_terms = [x for x in point_terms if _is_press_point(row, x[0])]
+        press_terms = [x for x in point_terms if _is_press_point(row, x[0], rules)]
         if press_terms:
             _side, _point, t = press_terms[0]
             row["处理方式"] = t["spn"] or NULL
             row["处理方式Jetty码"] = t["jetty"] or NULL
             stats["处理方式已填"] += 1
-        elif any(_is_press_point(row, s) for s in ("1", "2")):
+        elif any(_is_press_point(row, s, rules) for s in ("1", "2")):
             stats["处理方式缺失"] += 1
 
         # 绝缘方式：胶带/收缩管的 SPN(生产) 和 Jetty No.(生产)

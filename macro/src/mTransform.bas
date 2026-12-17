@@ -705,7 +705,7 @@ Private Function TR_ExpandWeld(ByVal rs As Collection, ByVal rules As Object) As
     Set TR_ExpandWeld = out
 End Function
 
-' 焊点类按焊点成块展开；过桥线（含 &）单独成组不复制；其余行保持原序。
+' 双绞压接线/屏蔽层引线按焊点预展开；普通压接线（含 A&B 过桥线）保持原始行交给统一压接大组。
 Public Function TR_ExpandWeldRows(ByVal rows As Collection, Optional ByVal rulesObj As Object = Nothing) As Collection
     Dim rules As Object
     Set rules = TR_Rules(rulesObj)
@@ -714,9 +714,14 @@ Public Function TR_ExpandWeldRows(ByVal rows As Collection, Optional ByVal rules
     Dim others As Collection, weldRows As Collection
     Set others = New Collection
     Set weldRows = New Collection
-    Dim r As Object
+    Dim r As Object, cat As String
     For Each r In rows
-        If weldCats.Exists(RL_Category(TR_RowRaw(r, "材料名称"), rules)) Then
+        cat = RL_Category(TR_RowRaw(r, "材料名称"), rules)
+        If cat = "压接线" Then
+            ' 普通压接线（含两端 R/L 的过桥线）不在此处预先按单焊点展开/孤立，
+            ' 统一由 TR_ApplyConfigGrouping 按共享压接点并查集连通大组并按配置列集合拆组。
+            others.Add r
+        ElseIf weldCats.Exists(cat) Then
             weldRows.Add r
         Else
             others.Add r
@@ -908,6 +913,19 @@ Private Function TR_GetOrEmpty(ByVal d As Object, ByVal k As Variant) As Variant
     End If
 End Function
 
+' 一行输出涉及的压接点集合（过桥 A&B 拆两端；大写去空白；忽略空与 '-'）。
+Private Function TR_RowPressCodes(ByVal row As Object) As Object
+    Dim d As Object, raw As String, parts As Variant, i As Long, p As String
+    Set d = NewDict()
+    raw = TR_RowRaw(row, "焊点代号")
+    parts = Split(raw, "&")
+    For i = LBound(parts) To UBound(parts)
+        p = UCase$(PyStrip(CStr(parts(i))))
+        If Len(p) > 0 And p <> TR_NULL Then d(p) = True
+    Next i
+    Set TR_RowPressCodes = d
+End Function
+
 ' 双绞压接线按「同压接点 + 同绞合线」连通成大组，再按配置列回路号集合拆分；
 ' 共享焊点的非双绞线并入双绞大组；输出保留非双绞行原相对顺序。
 Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records As Collection, ByVal variants As Variant, Optional ByVal rulesObj As Object = Nothing) As Collection
@@ -924,6 +942,20 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     ReDim noArr(0 To nInfo - 1)
     Dim i As Long, rec As Object, f As Object
     Dim hasW As Boolean, mat As String
+    ' 大组输出/普通压接线变量统一提前声明（twinCount=0 时直接进入 OrdinaryStage 也必须可见）
+    Dim r As Object, twinRows As Collection, nonTwin As Collection, twinPress As Object
+    Dim assigned As Object, keepNon As Collection, newRows As Collection, seenSrc As Object
+    Dim crows As Collection, gr As Object, cfgIdx As Variant, nr As Object
+    Dim vcount As Long, active As Object, jv As Variant, uidVal As Long, patR As String
+    Dim ordRows As Collection, ordIdxBySrc As Object, ordCodes As Object, ordCode As Variant
+    Dim ordN As Long, ordOi As Long, ordRoot As Long, ordParent() As Long
+    Dim ordPointMap As Object, ordRootMap As Object, ordComps As Collection, ordCompCodes As Collection
+    Dim ordPure As Collection, ordAttached As Object, ordSeen As Object
+    Dim ordIsOrd As Boolean, ordHasHit As Boolean, ordCi As Long, ordIdx As Long, ordK As Variant
+    Dim ordSet As Object, ordByIdx As Variant, ordPat As String, ordDup As Object
+    Dim ordCompSet As Object, ordHit As Long, ordUid As Long, ordSig As String
+    Dim ordGroups As Collection, ordGroup As Object, ordActive As Object, ordJ As Long
+    Dim ordAttRows As Collection, ordAttCids As Collection, ordAttSeen As Object
     For i = 0 To nInfo - 1
         Set rec = records(i + 1)
         Set recArr(i) = rec
@@ -940,9 +972,22 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     For i = 0 To nInfo - 1
         If catArr(i) = "双绞压接线" Then twinCount = twinCount + 1
     Next i
+    ' 即使没有双绞大组，也必须继续处理普通压接线的大组（含过桥 A&B）。
     If twinCount = 0 Then
-        Set TR_ApplyConfigGrouping = rows
-        Exit Function
+        Set twinRows = New Collection
+        Set nonTwin = New Collection
+        For Each r In rows
+            ordIsOrd = False
+            If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
+                Set ordCodes = TR_RowPressCodes(r)
+                If ordCodes.Count > 0 Then ordIsOrd = True
+            End If
+            If Not ordIsOrd Then nonTwin.Add r
+        Next r
+        Set twinPress = NewDict()
+        Set assigned = NewDict()
+        Set newRows = New Collection
+        GoTo OrdinaryStage
     End If
     W2M_Trace "TR_ApplyConfigGrouping: twinCount=" & CStr(twinCount)
     Dim twinIdx() As Long
@@ -1075,10 +1120,8 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     W2M_Trace "TR_ApplyConfigGrouping: compGroups built count=" & CStr(compGroups.Count)
 
     ' 行级：双绞行 / 非双绞行
-    Dim twinRows As Collection, nonTwin As Collection
     Set twinRows = New Collection
     Set nonTwin = New Collection
-    Dim r As Object
     For Each r In rows
         If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "双绞压接线" Then
             twinRows.Add r
@@ -1088,7 +1131,6 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     Next r
     W2M_Trace "TR_ApplyConfigGrouping: rows split twinRows=" & CStr(twinRows.Count) & " nonTwin=" & CStr(nonTwin.Count)
 
-    Dim twinPress As Object
     Set twinPress = NewDict()
     Dim wasFound As Boolean, pressSetObj As Object
     Dim wp As Variant, part As String
@@ -1114,42 +1156,49 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     Next r
     W2M_Trace "TR_ApplyConfigGrouping: twinPress done count=" & CStr(twinPress.Count)
 
-    Dim assigned As Object, keepNon As Collection
     Set assigned = NewDict()
     Set keepNon = New Collection
     Dim codes As Object, hit As Long, hasHit As Boolean, ok As Boolean
     Dim cidv As Variant, codev As Variant
     For Each r In nonTwin
-        Set codes = NewDict()
-        wp = Split(TR_RowRaw(r, "焊点代号"), "&")
-        For pos = LBound(wp) To UBound(wp)
-            part = PyStrip(CStr(wp(pos)))
-            If Len(part) > 0 And part <> TR_NULL Then codes(UCase$(part)) = True
-        Next pos
-        hasHit = False
-        For Each cidv In twinPress.Keys
-            Set pressSetObj = twinPress(cidv)
-            ok = False
-            For Each codev In codes.Keys
-                If pressSetObj.Exists(CStr(codev)) Then
-                    ok = True
+        ordIsOrd = False
+        If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
+            Set ordCodes = TR_RowPressCodes(r)
+            If ordCodes.Count > 0 Then ordIsOrd = True
+        End If
+        If Not ordIsOrd Then
+            Set codes = NewDict()
+            wp = Split(TR_RowRaw(r, "焊点代号"), "&")
+            For pos = LBound(wp) To UBound(wp)
+                part = PyStrip(CStr(wp(pos)))
+                If Len(part) > 0 And part <> TR_NULL Then codes(UCase$(part)) = True
+            Next pos
+            hasHit = False
+            For Each cidv In twinPress.Keys
+                Set pressSetObj = twinPress(cidv)
+                ok = False
+                For Each codev In codes.Keys
+                    If pressSetObj.Exists(CStr(codev)) Then
+                        ok = True
+                        Exit For
+                    End If
+                Next codev
+                If ok Then
+                    hit = CLng(cidv)
+                    hasHit = True
                     Exit For
                 End If
-            Next codev
-            If ok Then
-                hit = CLng(cidv)
-                hasHit = True
-                Exit For
+            Next cidv
+            If hasHit Then
+                If Not assigned.Exists(hit) Then assigned.Add hit, New Collection
+                assigned(hit).Add r
+            Else
+                keepNon.Add r
             End If
-        Next cidv
-        If hasHit Then
-            If Not assigned.Exists(hit) Then assigned.Add hit, New Collection
-            assigned(hit).Add r
-        Else
-            keepNon.Add r
         End If
     Next r
     Set nonTwin = keepNon
+    ' 普通压接线（单焊点及过桥）不保留在 nonTwin 原样输出；下面统一进入大组处理。
     W2M_Trace "TR_ApplyConfigGrouping: assigned=" & CStr(assigned.Count) & " nonTwin=" & CStr(nonTwin.Count)
 
     ' 每大组代表绞合线：按 _tw_sort_key 取最小（并列取先出现）
@@ -1197,12 +1246,8 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
     Next r
     W2M_Trace "TR_ApplyConfigGrouping: row_uid assigned count=" & CStr(allGroup.Count)
 
-    Dim newRows As Collection, seenSrc As Object
     Set newRows = New Collection
     Set seenSrc = NewDict()
-    Dim crows As Collection, gr As Object, cfgIdx As Variant, nr As Object
-    Dim vcount As Long, active As Object, jv As Variant, uidVal As Long
-    Dim patR As String
     vcount = TR_SeqLen(variants)
     For Each cidv In compGroups.Keys
         W2M_Trace "TR_ApplyConfigGrouping: emitting cid=" & CStr(cidv)
@@ -1272,6 +1317,250 @@ Public Function TR_ApplyConfigGrouping(ByVal rows As Collection, ByVal records A
         End If
         W2M_Trace "TR_ApplyConfigGrouping: emitted cid=" & CStr(cidv) & " newRows=" & CStr(newRows.Count)
     Next cidv
+OrdinaryStage:
+    ' ============================================================ 普通压接线统一大组
+    ' 普通压接线（含两端 R/L 的过桥 A&B）按共享压接点并查集连通；过桥线是连通边也是普通成员行。
+    ' 纯普通大组按各变体列实际有 X 的回路号集合拆组；与双绞压接点相连的整个普通大组归入该双绞大组。
+    Set ordRows = New Collection
+    Set ordIdxBySrc = NewDict()
+    For Each r In rows
+        If RL_Category(TR_RowRaw(r, "材料名称"), rules) = "压接线" Then
+            If r.Exists("_src") Then
+                If Not IsEmpty(r("_src")) And Not IsNull(r("_src")) Then
+                    Set ordCodes = TR_RowPressCodes(r)
+                    If ordCodes.Count > 0 Then
+                        ordRows.Add r
+                        ordIdxBySrc(CLng(r("_src"))) = ordRows.Count - 1
+                    End If
+                End If
+            End If
+        End If
+    Next r
+    ordN = ordRows.Count
+    If ordN > 0 Then
+        ReDim ordParent(0 To ordN - 1)
+        For ordOi = 0 To ordN - 1
+            ordParent(ordOi) = ordOi
+        Next ordOi
+        Set ordPointMap = NewDict()
+        For ordOi = 0 To ordN - 1
+            Set ordCodes = TR_RowPressCodes(ordRows(ordOi + 1))
+            For Each ordCode In ordCodes.Keys
+                If Not ordPointMap.Exists(CStr(ordCode)) Then ordPointMap.Add CStr(ordCode), New Collection
+                ordPointMap(CStr(ordCode)).Add ordOi
+            Next ordCode
+        Next ordOi
+        For Each ordK In ordPointMap.Keys
+            Set idxs = ordPointMap(ordK)
+            For pos = 2 To idxs.Count
+                TR_UFUnion ordParent, CLng(idxs(1)), CLng(idxs(pos))
+            Next pos
+        Next ordK
+
+        ' 元件按首个原始行出现顺序编号（与 Python ordinary_components 排序等价）
+        Set ordRootMap = NewDict()
+        Set ordComps = New Collection
+        Set ordCompCodes = New Collection
+        For ordOi = 0 To ordN - 1
+            ordRoot = TR_UFFind(ordParent, ordOi)
+            If Not ordRootMap.Exists(ordRoot) Then
+                ordRootMap.Add ordRoot, ordComps.Count
+                ordComps.Add New Collection
+                ordCompCodes.Add NewDict()
+            End If
+            ordCi = CLng(ordRootMap(ordRoot))
+            ordComps(ordCi + 1).Add ordRows(ordOi + 1)
+            Set ordCompSet = ordCompCodes(ordCi + 1)
+            Set ordCodes = TR_RowPressCodes(ordRows(ordOi + 1))
+            For Each ordCode In ordCodes.Keys
+                ordCompSet(CStr(ordCode)) = True
+            Next ordCode
+        Next ordOi
+
+        Set ordPure = New Collection
+        Set ordAttached = NewDict()
+        Set ordAttRows = New Collection
+        Set ordAttCids = New Collection
+        For ordCi = 0 To ordComps.Count - 1
+            Set ordCompSet = ordCompCodes(ordCi + 1)
+            ordHasHit = False
+            ordHit = 0
+            For Each cidv In twinPress.Keys
+                Set pressSetObj = twinPress(cidv)
+                For Each ordCode In ordCompSet.Keys
+                    If pressSetObj.Exists(CStr(ordCode)) Then
+                        ordHasHit = True
+                        ordHit = CLng(cidv)
+                        Exit For
+                    End If
+                Next ordCode
+                If ordHasHit Then Exit For
+            Next cidv
+            If ordHasHit Then
+                ' 大组中任一行共享双绞压接点，整个普通大组随该双绞大组输出（过桥传递性）。
+                ' 双绞固定行已在进入 OrdinaryStage 前输出，这里把随组普通行按同一大组配置集合输出。
+                ordAttRows.Add ordComps(ordCi + 1)
+                ordAttCids.Add ordHit
+            Else
+                ordPure.Add ordComps(ordCi + 1)
+            End If
+        Next ordCi
+
+        If ordAttRows.Count > 0 Then
+            ordUid = 0
+            For Each crows In ordAttRows
+                For Each r In crows
+                    r("_row_uid") = ordUid
+                    ordUid = ordUid + 1
+                Next r
+            Next crows
+            Set ordAttSeen = NewDict()
+            vcount = TR_SeqLen(variants)
+            For ordCi = 1 To ordAttRows.Count
+                Set crows = ordAttRows(ordCi)
+                ordHit = CLng(ordAttCids(ordCi))
+                If vcount = 0 Then
+                    For Each r In crows
+                        Set nr = CloneDict(r)
+                        nr("_grp_key") = Array("双绞压接线", ordHit, Array())
+                        nr("_grp_tw") = TR_GetOrEmpty(compTw, ordHit)
+                        nr("_configs") = Array()
+                        nr("_variants") = Array()
+                        uidVal = CLng(nr("_row_uid"))
+                        If ordAttSeen.Exists(uidVal) Then
+                            nr("_dup") = True
+                        Else
+                            ordAttSeen(uidVal) = True
+                            nr("_dup") = False
+                        End If
+                        newRows.Add nr
+                    Next r
+                Else
+                    Set ordGroups = compGroups(ordHit)
+                    For Each ordGroup In ordGroups
+                        cfgIdx = ordGroup("configs")
+                        For Each r In crows
+                            ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
+                            Set ordActive = NewDict()
+                            For Each jv In cfgIdx
+                                ordJ = CLng(jv)
+                                If ordJ < Len(ordPat) Then
+                                    If Mid$(ordPat, ordJ + 1, 1) = "1" Then ordActive(ordJ) = True
+                                End If
+                            Next jv
+                            If ordActive.Count > 0 Then
+                                Set nr = CloneDict(r)
+                                nr("_grp_key") = Array("双绞压接线", ordHit, cfgIdx)
+                                nr("_grp_tw") = TR_GetOrEmpty(compTw, ordHit)
+                                nr("_configs") = cfgIdx
+                                nr("_variants") = TR_FlagsFromSet(vcount, ordActive)
+                                uidVal = CLng(nr("_row_uid"))
+                                If ordAttSeen.Exists(uidVal) Then
+                                    nr("_dup") = True
+                                Else
+                                    ordAttSeen(uidVal) = True
+                                    nr("_dup") = False
+                                End If
+                                newRows.Add nr
+                            End If
+                        Next r
+                    Next ordGroup
+                End If
+            Next ordCi
+        End If
+
+        ' 纯普通大组：原始行仅在第一次输出配置组时计入汇总（_dup）。
+        ordUid = 0
+        For Each crows In ordPure
+            For Each r In crows
+                r("_row_uid") = ordUid
+                ordUid = ordUid + 1
+            Next r
+        Next crows
+        Set ordSeen = NewDict()
+        vcount = TR_SeqLen(variants)
+        For ordCi = 1 To ordPure.Count
+            Set crows = ordPure(ordCi)
+            If vcount = 0 Then
+                For Each r In crows
+                    Set nr = CloneDict(r)
+                    nr("_grp_key") = Array("压接线", ordCi, Array())
+                    nr("_grp_tw") = ""
+                    nr("_configs") = Array()
+                    nr("_variants") = Array()
+                    uidVal = CLng(nr("_row_uid"))
+                    If ordSeen.Exists(uidVal) Then
+                        nr("_dup") = True
+                    Else
+                        ordSeen(uidVal) = True
+                        nr("_dup") = False
+                    End If
+                    newRows.Add nr
+                Next r
+            Else
+                Set sets = NewDict()
+                For Each r In crows
+                    ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
+                    For j = 0 To Len(ordPat) - 1
+                        If Mid$(ordPat, j + 1, 1) = "1" Then
+                            If Not sets.Exists(j) Then sets.Add j, NewDict()
+                            Set sdict = sets(j)
+                            sdict(TR_RowRaw(r, "图纸号")) = True
+                        End If
+                    Next j
+                Next r
+                Set bySig = NewDict()
+                For Each jk In sets.Keys
+                    jj = CLng(jk)
+                    ordSig = TR_SetSignature(sets(jj))
+                    If Not bySig.Exists(ordSig) Then bySig.Add ordSig, New Collection
+                    bySig(ordSig).Add jj
+                Next jk
+                Set ordGroups = New Collection
+                For Each sk In bySig.Keys
+                    Set js = bySig(sk)
+                    ReDim cfgs(0 To js.Count - 1)
+                    For pos = 1 To js.Count
+                        cfgs(pos - 1) = CLng(js(pos))
+                    Next pos
+                    TR_SortLongs cfgs
+                    Set gd = NewDict()
+                    gd.Add "configs", cfgs
+                    ordGroups.Add gd
+                Next sk
+                Set ordGroups = TR_SortConfigGroups(ordGroups)
+                For Each ordGroup In ordGroups
+                    cfgIdx = ordGroup("configs")
+                    For Each r In crows
+                        ordPat = TR_RawStr(TR_RowGet(r, "_pat"))
+                        Set ordActive = NewDict()
+                        For Each jv In cfgIdx
+                            ordJ = CLng(jv)
+                            If ordJ < Len(ordPat) Then
+                                If Mid$(ordPat, ordJ + 1, 1) = "1" Then ordActive(ordJ) = True
+                            End If
+                        Next jv
+                        If ordActive.Count > 0 Then
+                            Set nr = CloneDict(r)
+                            nr("_grp_key") = Array("压接线", ordCi, cfgIdx)
+                            nr("_grp_tw") = ""
+                            nr("_configs") = cfgIdx
+                            nr("_variants") = TR_FlagsFromSet(vcount, ordActive)
+                            uidVal = CLng(nr("_row_uid"))
+                            If ordSeen.Exists(uidVal) Then
+                                nr("_dup") = True
+                            Else
+                                ordSeen(uidVal) = True
+                                nr("_dup") = False
+                            End If
+                            newRows.Add nr
+                        End If
+                    Next r
+                Next ordGroup
+            End If
+        Next ordCi
+        W2M_Trace "TR_ApplyConfigGrouping: ordinary components=" & CStr(ordComps.Count) & " pure=" & CStr(ordPure.Count) & " newRows=" & CStr(newRows.Count)
+    End If
     Dim out As Collection
     Set out = New Collection
     For Each r In nonTwin
@@ -1307,7 +1596,8 @@ Private Function TR_SortKeyFor(ByVal r As Object, ByVal rules As Object, ByVal o
         Dim gtw As String, rtw As String
         gtw = TR_RowRaw(r, "_grp_tw")
         rtw = TR_RowRaw(r, "_tw")
-        TR_SortKeyFor = Array(TR_OrderGet(order, gcat, TR_OrderGet(order, cat0, 99)), 0, TR_TwSortKey(gtw), g, TR_TwSortKey(rtw), TR_RowRaw(r, "材料名称"), TR_RowRaw(r, "焊点代号"), srcVal)
+        ' 第二位与下方通用分支同为字符串，兼容同类别无焊点普通压接线；大组顺序仍由 tw/组键决定。
+        TR_SortKeyFor = Array(TR_OrderGet(order, gcat, TR_OrderGet(order, cat0, 99)), "", TR_TwSortKey(gtw), g, TR_TwSortKey(rtw), TR_RowRaw(r, "材料名称"), TR_RowRaw(r, "焊点代号"), srcVal)
         Exit Function
     End If
     ' 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列

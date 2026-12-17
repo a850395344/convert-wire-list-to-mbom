@@ -157,7 +157,14 @@ def expand_weld_rows(rows: list[dict], rules: dict) -> list[dict]:
     weld_cats = weld_categories(rules)
     others, weld_rows = [], []
     for r in rows:
-        (weld_rows if category(r["材料名称"], rules) in weld_cats else others).append(r)
+        cat = category(r["材料名称"], rules)
+        # 普通压接线（含两端 R/L 的过桥线）不在这里预先按单个焊点展开。
+        # 统一交给 apply_config_grouping 按共享压接点并查集连通成大组，再按配置回路号集合拆组。
+        # 双绞压接线/屏蔽层引线继续沿用原有展开逻辑。
+        if cat == "压接线":
+            others.append(r)
+        else:
+            (weld_rows if cat in weld_cats else others).append(r)
     by_weld = collections.defaultdict(list)
     bridge = []
     for r in weld_rows:
@@ -171,11 +178,20 @@ def expand_weld_rows(rows: list[dict], rules: dict) -> list[dict]:
     expanded: list[dict] = []
     for _weld, rs in by_weld.items():
         expanded.extend(_expand_weld(rs, rules))
-    for r in bridge:  # 过桥线：单独成组、不复制
+    for r in bridge:  # 屏蔽/双绞过桥线：后续由各自大组逻辑归并，不再有普通压接线进入此分支
         nr = dict(r)
         nr["_bridge"] = True
         expanded.append(nr)
     return others + expanded
+
+
+def _row_press_codes(row: dict, null: str = NULL) -> set[str]:
+    """一行输出所涉及的全部压接点（过桥 A&B 拆成两个点，大写、去空白）。"""
+    return {
+        part.strip().upper()
+        for part in str(row.get("焊点代号") or "").split("&")
+        if part.strip() and part.strip() != null
+    }
 
 
 # ---------------------------------------------------------------- 组键
@@ -235,29 +251,26 @@ def group_key(row: dict, rules: dict) -> tuple | None:
 
 # ---------------------------------------------------------------- 双绞/过桥分组
 def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> list[dict]:
-    """按最终确认规则分组：
+    """按最终确认规则分组（双绞压接线、普通压接线统一使用并查集大组）：
 
-    1. 大组：双绞压接线按「同压接点（孔位 R/L 的标号）+ 同绞合线（TW）」连通；
-    2. 大组内按 12 个配置列筛：每列取实际有 X 的回路号集合；
-    3. 回路号集合完全相同的配置合并成一个组；
-    4. 同一回路号可在多个组里重复；每段只保留该组配置的 X；
-    5. 过桥线就是大组里的普通一行，不拆、不单独成组。
+    1. 双绞压接线大组：同压接点 + 同绞合线（TW）连通；
+    2. 普通压接线大组：按共享压接点（含过桥 A&B 的两端）连通的全部普通压接点与过桥线；
+       普通压接线过桥线就是大组内的普通一行，不预先孤立、不单独成组；
+    3. 大组内各变体列取实际有 X 的回路号集合，集合完全相同的配置合并为一组；
+    4. 每一行只在大组配置集合中自己有 X 的组里输出（保留原件全部业务字段与 A&B 写法）；
+    5. 同一原始线被复制到多个配置组时仅首次计入物料汇总（_dup）。
+    与双绞压接点直接共享压接点的普通压接线仍归入对应双绞大组；普通过桥线把该连接传递到同组其他普通压接线。
     """
-    # 记录级：材料分类、大组连通
+    # 记录级：分类（双绞原有口径）
     info = []
     for rec in records:
         f = rec.fields
         mat = classify_material(f, rules, bool(f.get("左标号") or f.get("右标号")))
         info.append({
-            "rec": rec,
-            "mat": mat,
-            "cat": category(mat, rules),
-            "pat": str(rec.pattern or ""),
-            "no": str(f.get("回路号") or ""),
+            "rec": rec, "mat": mat, "cat": category(mat, rules),
+            "pat": str(rec.pattern or ""), "no": str(f.get("回路号") or ""),
         })
     twin_idx = [i for i, x in enumerate(info) if x["cat"] == "双绞压接线"]
-    if not twin_idx:
-        return rows
     parent = list(range(len(info)))
 
     def find(x):
@@ -292,7 +305,7 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
         comps[find(i)].append(i)
     comp_id = {root: k + 1 for k, root in enumerate(sorted(comps))}
 
-    # 每个大组：配置列 -> 回路号集合
+    # 每个双绞大组：配置列 -> 回路号集合
     comp_groups = {}
     src_comp = {}
     for root, idxs in comps.items():
@@ -304,36 +317,79 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
             for j, ch in enumerate(pat):
                 if ch == "1":
                     sets.setdefault(j, set()).add(info[i]["no"])
-        # 相同回路号集合的配置合并
         by_sig = collections.defaultdict(list)
         for j, s in sets.items():
             by_sig[frozenset(s)].append(j)
-        groups = []
-        for sig, js in by_sig.items():
-            groups.append((tuple(sorted(js)), sig))
+        groups = [(tuple(sorted(js)), sig) for sig, js in by_sig.items()]
         groups.sort(key=lambda x: x[0])
         comp_groups[cid] = groups
 
-    # 行级：按大组 × 配置集合输出（允许重复）
+    # 行级：双绞保持原展开/分组路径；普通压接线此时是未预先展开的原始输出行。
     non_twin = [r for r in rows if category(r["材料名称"], rules) != "双绞压接线"]
     twin_rows = [r for r in rows if category(r["材料名称"], rules) == "双绞压接线"]
 
-    # 双绞压接点上的单线/压接线：和双绞线一起压接，补进同一个大组。
-    # 例：BDS904 / BDS905 上的 LD109-112 / LD120-123，必须和 TW3504 同组。
+    # 双绞压接点上的单线/压接线：和双绞线一起压接，补进同一个双绞大组。
     twin_press: dict[int, set[str]] = collections.defaultdict(set)
     for r in twin_rows:
         cid = src_comp.get(r.get("_src"))
         if cid is None:
             continue
-        for part in str(r.get("焊点代号") or "").split("&"):
-            part = part.strip().upper()
-            if part and part != NULL:
-                twin_press[cid].add(part)
+        twin_press[cid].update(_row_press_codes(r))
+
+    # 普通压接线：按共享压接点（含 A&B 两端）并查集连通。每个元件保留原始出现顺序。
+    ordinary_rows = [r for r in non_twin
+                     if category(r["材料名称"], rules) == "压接线" and _row_press_codes(r)]
+    ordinary_ids = {id(r) for r in ordinary_rows}
+    ordinary_order = {id(r): i for i, r in enumerate(ordinary_rows)}
+    oparent = list(range(len(ordinary_rows)))
+
+    def ofind(x):
+        while oparent[x] != x:
+            oparent[x] = oparent[oparent[x]]
+            x = oparent[x]
+        return x
+
+    def ounion(a, b):
+        ra, rb = ofind(a), ofind(b)
+        if ra != rb:
+            oparent[rb] = ra
+
+    by_point = collections.defaultdict(list)
+    for oi, r in enumerate(ordinary_rows):
+        for point in _row_press_codes(r):
+            by_point[point].append(oi)
+    for idxs in by_point.values():
+        for j in idxs[1:]:
+            ounion(idxs[0], j)
+    ordinary_by_root = collections.defaultdict(list)
+    for oi, r in enumerate(ordinary_rows):
+        ordinary_by_root[ofind(oi)].append(r)
+    ordinary_components = sorted(
+        ordinary_by_root.values(), key=lambda rs: min(ordinary_order[id(r)] for r in rs)
+    )
+
     assigned: dict[int, list[dict]] = collections.defaultdict(list)
+    attached_ordinary: set[int] = set()
+    for comp_rows in ordinary_components:
+        comp_codes = set().union(*(_row_press_codes(r) for r in comp_rows))
+        hit = None
+        for cid, pset in twin_press.items():
+            if comp_codes & pset:
+                hit = cid
+                break
+        if hit is not None:
+            # 整个普通大组随其任一成员共享双绞压接点而归入该双绞大组（过桥线的传递性）。
+            assigned[hit].extend(comp_rows)
+            attached_ordinary.update(id(r) for r in comp_rows)
+
+    pure_ordinary = [comp_rows for comp_rows in ordinary_components
+                     if id(comp_rows[0]) not in attached_ordinary]
+
     keep_non_twin: list[dict] = []
     for r in non_twin:
-        codes = {p.strip().upper() for p in str(r.get("焊点代号") or "").split("&")
-                 if p.strip() and p.strip() != NULL}
+        if id(r) in ordinary_ids:
+            continue  # 已归入双绞大组或稍后作为独立普通压接大组输出
+        codes = _row_press_codes(r)
         hit = None
         for cid, pset in twin_press.items():
             if codes & pset:
@@ -391,7 +447,6 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                 nr["_grp_tw"] = comp_tw.get(cid, "")
                 nr["_configs"] = cfg_idx
                 nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
-                # 同一根线只在第一次出现时计入物料汇总
                 uid = nr.get("_row_uid")
                 if uid in seen_src:
                     nr["_dup"] = True
@@ -399,7 +454,59 @@ def apply_config_grouping(rows: list[dict], records, variants, rules: dict) -> l
                     seen_src.add(uid)
                     nr["_dup"] = False
                 new_rows.append(nr)
-    return non_twin + new_rows
+
+    # ---------------- 纯普通压接线大组：同双绞的“配置列回路号集合”拆组 ----------------
+    ordinary_new: list[dict] = []
+    seen_ord: set[int] = set()
+    for uid, r in enumerate(r for comp_rows in pure_ordinary for r in comp_rows):
+        r["_row_uid"] = uid
+    for cid, comp_rows in enumerate(pure_ordinary, 1):
+        if not variants:
+            for r in comp_rows:
+                nr = dict(r)
+                nr["_grp_key"] = ("压接线", cid, ())
+                nr["_grp_tw"] = ""
+                nr["_configs"] = ()
+                nr["_variants"] = []
+                uid = nr.get("_row_uid")
+                if uid in seen_ord:
+                    nr["_dup"] = True
+                else:
+                    seen_ord.add(uid)
+                    nr["_dup"] = False
+                ordinary_new.append(nr)
+            continue
+        sets: dict[int, set[str]] = {}
+        for r in comp_rows:
+            pat = str(r.get("_pat") or "")
+            no = str(r.get("图纸号") or "")
+            for j, ch in enumerate(pat):
+                if ch == "1":
+                    sets.setdefault(j, set()).add(no)
+        by_sig = collections.defaultdict(list)
+        for j, s in sets.items():
+            by_sig[frozenset(s)].append(j)
+        groups = [(tuple(sorted(js)), sig) for sig, js in by_sig.items()]
+        groups.sort(key=lambda x: x[0])
+        for cfg_idx, _sig in groups:
+            for r in comp_rows:
+                pat = str(r.get("_pat") or "")
+                active = [j for j in cfg_idx if j < len(pat) and pat[j] == "1"]
+                if not active:
+                    continue
+                nr = dict(r)
+                nr["_grp_key"] = ("压接线", cid, cfg_idx)
+                nr["_grp_tw"] = ""
+                nr["_configs"] = cfg_idx
+                nr["_variants"] = ["X" if j in active else NULL for j in range(len(variants))]
+                uid = nr.get("_row_uid")
+                if uid in seen_ord:
+                    nr["_dup"] = True
+                else:
+                    seen_ord.add(uid)
+                    nr["_dup"] = False
+                ordinary_new.append(nr)
+    return non_twin + new_rows + ordinary_new
 
 
 def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
@@ -413,7 +520,9 @@ def sort_rows(rows: list[dict], rules: dict) -> list[dict]:
             gcat = str(g[0])
             gtw = str(r.get("_grp_tw") or "")
             rtw = str(r.get("_tw") or "")
-            return (order.get(gcat, order.get(cat0, 99)), 0, _tw_sort_key(gtw), g,
+            # 第 2 位用统一字符串：同类的无焊点普通压接线走下方通用分支时此处是客户号字符串，
+            # 避免 Python 3 对 int/str 比较报错；大组内仍按 tw/组键/原件顺序稳定排列。
+            return (order.get(gcat, order.get(cat0, 99)), "", _tw_sort_key(gtw), g,
                     _tw_sort_key(rtw), str(r.get("材料名称") or ""),
                     str(r.get("焊点代号") or ""), r["_src"])
         # 屏蔽层引线 + 它延伸到的压接线：同一屏蔽组连续排列

@@ -123,7 +123,8 @@ def main() -> int:
 
     # ---- 聚合
     agg = aggregate(rows, rules)
-    check("聚合数量合计 = 848（过桥端不进汇总）", sum(b["数量"] for b in agg) == 848, str(len(agg)))
+    # 普通压接线复制到多个配置组时仅首次计入，与双绞大组一致；旧值 848 把 27 根普通压接线重复计数。
+    check("聚合数量合计 = 821（配置组复制不重复计数）", sum(b["数量"] for b in agg) == 821, str(sum(b["数量"] for b in agg)))
 
     # ---- 导出（用工程内 out/ 目录，避免系统临时目录权限问题）
     td = ROOT / "out" / "tmp_export"

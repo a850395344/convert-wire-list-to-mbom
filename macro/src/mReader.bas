@@ -715,7 +715,7 @@ Private Function RD_NormLoose(ByVal s As Variant) As String
         ch = Mid$(cleaned, i, 1)
         code = AscW(ch) And &HFFFF&
         Select Case code
-            Case 9, 10, 11, 12, 13, 32, 45, 46, 58, 65306, 44, 65292, 59, 65307, 42, 35, 96, 39, 34, 47, 92
+            Case 9, 10, 11, 12, 13, 32, 45, 46, 58, 65306, 44, 65292, 59, 65307, 42, 35, 96, 39, 34, 47, 92, 95
                 ' punctuation or ASCII whitespace: skip
             Case Else
                 outp = outp & ch

@@ -232,13 +232,26 @@ Private Function EB_IsPointEnd(ByVal row As Object, ByVal side As String, ByVal 
     End If
 End Function
 
-' _is_press_point：护套归一化后以 BDS 开头。
-Private Function EB_IsPressPoint(ByVal row As Object, ByVal side As String) As Boolean
-    Dim point As String
+' _is_press_point：非搭铁压接点（孔位 R/L 或 BDS 压接钉；不再写死只认 BDS 前缀）。
+' SP/SC/SPAU 等只要该端为压接点即属于压接端；GB 开头的搭铁点不填处理方式。
+Private Function EB_IsPressPoint(ByVal row As Object, ByVal side As String, Optional ByVal dirs As Object = Nothing) As Boolean
+    Dim point As String, d As Object
     point = EB_NormVal(EB_ValOf(row, "护套" & side))
-    If Len(point) >= 3 Then
-        If Left$(point, 3) = "BDS" Then EB_IsPressPoint = True
+    If Len(point) = 0 Or point = EB_NULL Or Left$(point, 2) = "GB" Then Exit Function
+    If dirs Is Nothing Then
+        Set d = EB_DirectionSet(Nothing)
+    Else
+        Set d = dirs
     End If
+    If EB_IsPointEnd(row, side, d) Then EB_IsPressPoint = True
+End Function
+
+' _is_press_point_code：焊点代号拆出的单个点位是否为可补处理方式的非搭铁压接点。
+Private Function EB_IsPressPointCode(ByVal pt As String) As Boolean
+    Dim p As String
+    p = EB_NormVal(pt)
+    If Len(p) = 0 Or p = EB_NULL Or Left$(p, 2) = "GB" Then Exit Function
+    EB_IsPressPointCode = True
 End Function
 
 ' 单焊点/非过桥线的工艺：点端端子、点端工艺、雨塞都在此处补全。
@@ -307,16 +320,14 @@ Private Function EB_BridgeWeldPoints(ByVal row As Object, ByVal sep As String) A
     Set EB_BridgeWeldPoints = out
 End Function
 
-' 过桥线焊点里是否有 BDS 点。
-Private Function EB_AnyBds(ByVal pts As Collection) As Boolean
+' 过桥线焊点里是否有任何非搭铁的压接点（BDS/SP/SC/SPAU…均可）。
+Private Function EB_AnyPressPoint(ByVal pts As Collection) As Boolean
     Dim i As Long, p As String
     For i = 1 To pts.Count
         p = CStr(pts(i))
-        If Len(p) >= 3 Then
-            If Left$(p, 3) = "BDS" Then
-                EB_AnyBds = True
-                Exit Function
-            End If
+        If EB_IsPressPointCode(p) Then
+            EB_AnyPressPoint = True
+            Exit Function
         End If
     Next i
 End Function
@@ -661,7 +672,7 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
             For i = 1 To bridgePts.Count
                 pt = CStr(bridgePts(i))
                 Set t = Nothing
-                If Left$(pt, 3) = "BDS" And Not terminal_by_point Is Nothing Then
+                If EB_IsPressPointCode(pt) And Not terminal_by_point Is Nothing Then
                     If terminal_by_point.Exists(pt) Then Set t = terminal_by_point(pt)
                 End If
                 If Not t Is Nothing Then
@@ -683,7 +694,7 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
                 row("处理方式") = joinedSpn
                 row("处理方式Jetty码") = joinedJetty
                 stats("处理方式已填") = CLng(stats("处理方式已填")) + 1
-            ElseIf EB_AnyBds(bridgePts) Or EB_IsPressPoint(row, "1") Or EB_IsPressPoint(row, "2") Then
+            ElseIf EB_AnyPressPoint(bridgePts) Or EB_IsPressPoint(row, "1", dirs) Or EB_IsPressPoint(row, "2", dirs) Then
                 stats("处理方式缺失") = CLng(stats("处理方式缺失")) + 1
             End If
 
@@ -751,11 +762,11 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
             End If
         Next sideIdx
 
-        ' 处理方式：仅压接钉 BDS；按 side 1、2 顺序取首个可用点端端子
+        ' 处理方式：全部非搭铁压接点（R/L 或 BDS 等），按 side 1、2 顺序取首个可用点端端子；GB 搭铁除外
         pressFound = False
         Set t = Nothing
         For i = 1 To pointTermItems.Count
-            If EB_IsPressPoint(row, CStr(pointTermSides(i))) Then
+            If EB_IsPressPoint(row, CStr(pointTermSides(i)), dirs) Then
                 Set t = pointTermItems(i)
                 pressFound = True
                 Exit For
@@ -765,7 +776,7 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
             row("处理方式") = EB_FieldOrNull(t, "spn")
             row("处理方式Jetty码") = EB_FieldOrNull(t, "jetty")
             stats("处理方式已填") = CLng(stats("处理方式已填")) + 1
-        ElseIf EB_IsPressPoint(row, "1") Or EB_IsPressPoint(row, "2") Then
+        ElseIf EB_IsPressPoint(row, "1", dirs) Or EB_IsPressPoint(row, "2", dirs) Then
             stats("处理方式缺失") = CLng(stats("处理方式缺失")) + 1
         End If
 

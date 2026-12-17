@@ -1320,6 +1320,8 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
     ws.Rows(1).RowHeight = 8#
     nLines = lines.Count
     With ws.Range(ws.Cells(2, 1), ws.Cells(1 + nLines, 6))
+        ' 生成说明整页按文本写入：标签/计数（如“导线行数（输出）”）保持字符串，不被 WPS 自动转成数值。
+        .NumberFormat = "@"
         .Font.Name = EX_FONT
         .Font.Size = 10
         .Font.Color = EX_C_TEXT

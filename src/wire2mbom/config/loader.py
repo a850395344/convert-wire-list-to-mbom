@@ -74,8 +74,9 @@ def config_dir() -> Path:
         return Path(env)
     if is_frozen():
         p = data_dir() / "config"
-        if not p.exists():
-            _seed_config(p)
+        # 首次运行及旧版本升级都要补齐新内置文件（例如 templates/00_auto_wirelist.json）。
+        # _seed_config 只补缺失文件，不覆盖用户已有配置。
+        _seed_config(p)
         return p
     cand = app_dir() / "config"
     if cand.exists():
@@ -142,12 +143,15 @@ def ensure_user_config() -> None:
     try:
         base = config_dir()
         src = bundled_config_dir()
+        # 旧版用户目录里可能只有 f57a_wirelist.json；升级后先把新版内置且缺失的模板/配置文件补齐。
+        if base.resolve() != src.resolve():
+            _seed_config(base)
         for sp in src.rglob("*.json"):
             rel = sp.relative_to(src)
             if rel.name.endswith(".local.json"):
                 continue
             dst = base / rel
-            if not dst.exists():
+            if not dst.exists() or base.resolve() == src.resolve():
                 continue
             try:
                 default = json.loads(sp.read_text(encoding="utf-8"))
@@ -155,11 +159,35 @@ def ensure_user_config() -> None:
             except Exception:
                 continue
             merged = _deep_fill(default, cur)
+            if rel.name == "business_rules.json":
+                merged = _merge_default_field_aliases(default, merged)
             if merged != cur:
                 dst.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
                                encoding="utf-8")
     except Exception:
         pass
+
+
+def _merge_default_field_aliases(default: dict, merged: dict) -> dict:
+    """升级时把新版默认新增的字段别名追加到已有用户词表（保留用户已有条目与顺序）。"""
+    d_aliases = default.get("field_aliases")
+    u_aliases = merged.get("field_aliases")
+    if not isinstance(d_aliases, dict) or not isinstance(u_aliases, dict):
+        return merged
+    for field, d_vals in d_aliases.items():
+        if not isinstance(d_vals, list):
+            continue
+        cur = u_aliases.get(field)
+        if not isinstance(cur, list):
+            continue
+        out = list(cur)
+        seen = set(cur)
+        for val in d_vals:
+            if val not in seen:
+                out.append(val)
+                seen.add(val)
+        u_aliases[field] = out
+    return merged
 
 
 def load_json(rel: str, default: Any = None) -> Any:
@@ -186,7 +214,7 @@ def load_rules() -> dict:
 
 
 def list_templates() -> list[dict]:
-    """列出 config/templates/*.json 模板。"""
+    """列出 config/templates/*.json 模板；通用自动模板始终优先作为默认，兼容旧用户目录仅含 f57a 的情况。"""
     seen: dict[str, dict] = {}
     for base in (config_dir() / "templates", bundled_config_dir() / "templates"):
         if not base.exists():
@@ -199,7 +227,8 @@ def list_templates() -> list[dict]:
             tid = t.get("id") or p.stem
             if tid not in seen:
                 seen[tid] = {"id": tid, "name": t.get("name") or tid, "path": str(p)}
-    return list(seen.values())
+    # dict 保序；sorted 稳定。即使旧配置目录未能落盘补齐，也优先选 00_auto_wirelist（通用自适应）。
+    return sorted(seen.values(), key=lambda t: (0 if t["id"] == "auto_wirelist" else 1))
 
 
 def load_template(template_id: str | None = None) -> dict:

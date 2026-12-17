@@ -184,8 +184,13 @@ def test_aggregation(parsed):
     rows = parsed[3]
     rules_ = loader.load_rules()
     agg = aggregate(rows, rules_)
-    assert sum(b["数量"] for b in agg) == 848
+    # 普通压接线现在与双绞压接线使用同一套大组复制规则：同一根线复制到多个配置组时
+    # 只有首次出现计入聚合，避免物理线被重复统计（27 根普通压接线各复制一次）。
+    assert sum(b["数量"] for b in agg) == 821
     assert any(b["数量"] > 1 for b in agg)
+    ordinary_copies = [r for r in rows if r.get("_grp_key") and r["_grp_key"][0] == "压接线"]
+    assert ordinary_copies and all("_dup" in r for r in ordinary_copies)
+    assert sum(1 for r in ordinary_copies if r["_dup"]) == 27
 
 
 # ---------------- 校验
@@ -594,4 +599,3 @@ def test_complex_press_bridge_merges_ground_side():
     assert len(records) == 854
     assert len(rows) == 986
     assert stats["总组数"] == 129
-

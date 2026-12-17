@@ -1,7 +1,7 @@
-# wire2mbom · 纯 VBA 表格宏版（v1.0.0）
+# wire2mbom · 纯 VBA 表格宏版（v1.0.1）
 
 本目录是「线表转 MBOM」的可维护宏源代码。交付给使用者的成品是单个 `.xlsm`：
-`macro/dist/wire2mbom_macro_v1.0.0.xlsm`（构建产物，`dist/` 不入 git）。
+`macro/dist/wire2mbom_macro_v1.0.1.xlsm`（构建产物，`dist/` 不入 git）。
 运行时不需要 Python、exe、JSON 文件或网络；VBA 与内置配置直接保存在工作簿的 `vbaProject.bin` 中。
 
 ## 目录
@@ -12,9 +12,9 @@
 | `src/mUtil.bas` | 字典、Unicode/数值安全文本化、正则、稳定比较与可选诊断日志 |
 | `src/mRules.bas` | `core/rules.py` 的 VBA 版：分类、颜色、线径、配置权重、焊点规则 |
 | `src/mReader.bas` | `core/reader.py`：只读打开源工作簿、自适应选表/表头/别名/变体、合并单元格、元信息 |
-| `src/mTransform.bas` | `core/transform.py`：构造 43 列行、焊点/配置组展开、双绞压接大组、排序、统计、`siehe` 合压 |
+| `src/mTransform.bas` | `core/transform.py`：构造 43 列行；双绞大组（同压接点+同TW）与普通压接大组（共享压接点并查集，含 A&B 过桥传递）分别按配置列回路号集合拆组；排序、统计、`siehe` 合压 |
 | `src/mGround.bas` | `core/ground.py`：只认点位表的搭铁连通大组 |
-| `src/mEbom.bas` | `core/ebom.py`：只读 EBOM A..W 生产列，补端子/Jetty/雨塞/工艺；多焊点 `&` 全量保留 |
+| `src/mEbom.bas` | `core/ebom.py`：只读 EBOM A..W 生产列，补端子/Jetty/雨塞/工艺；非BDS（SP/SC/SPAU…）压接点处理方式可补，GB搭铁排除；多焊点 `&` 全量/同值重复/缺失占位 |
 | `src/mPoints.bas` | `core/points.py`：压接/搭铁点位读取 |
 | `src/mCoding.bas` | `core/coding.py`：看板 1~3 占位码（未改既定分组逻辑） |
 | `src/mAggregate.bas` | `core/aggregate.py`：同物料聚合 |
@@ -45,17 +45,26 @@
 环境：Windows、带 VBA 工程访问权限的 WPS Office 或 Microsoft Excel、Python 3.12 + `_handover/deps/openpyxl`。
 
 ```powershell
-$root = "D:\项目总库\03_线束工艺\线表转MBOM"
-$py = "C:\Users\Dream\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-$env:PYTHONPATH = "$root\_handover\deps"
-& $py -X utf8 "$root\wire2mbom\macro\tools\build_release.py"
+# 在仓库根目录（或已解包的构建环境）执行；Python 需可导入 openpyxl
+python -X utf8 macro/tools/build_release.py
 ```
 
-产物默认写入 `macro/dist/wire2mbom_macro_v1.0.0.xlsm`（不入 git）。开发机需要通过受信任位置/宏设置临时允许 `VBProject` 注入；该设置只用于构建，对成品使用者不适用。
+产物默认写入 `macro/dist/wire2mbom_macro_v1.0.1.xlsm`（不入 git）。开发机需要通过受信任位置/宏设置临时允许 `VBProject` 注入；该设置只用于构建，对成品使用者不适用。
 
 规则同步：修改 `config/business_rules.json` 或 `config/templates/*.json` 后重新运行 `build_release.py`，`mConfig.bas` 会重新生成。不要在 `mConfig.bas` 手动改配置。其他业务模块改动请在 Python/`macro` 两端同步并跑逐格回归。
 
-## 已实测验证（2026-12-17，WPS 12.1.0.30321 / VBA 7.1）
+## v1.0.1 逻辑修复（2026-12-17 下午）
+
+- **普通压接线过桥线**：`expand_weld_rows/TR_ExpandWeldRows` 不再把普通压接线预先展开或标记为孤立 `_bridge`；`apply_config_grouping/TR_ApplyConfigGrouping` 用并查集按每行 `焊点代号` 拆出的压接点连通（过桥 A&B 同时连接两端）。纯普通大组按配置列实际 X 的回路号集合拆组；行只在自身有 X 的组输出、保留 `A&B`，同一原始线复制件 `_dup` 仅首次计入汇总；与双绞压接点共享端点的整个连通普通大组传递并入双绞大组。看板/排序/校验/汇总统一走 override `_grp_key`，看板编码格式规则未改。
+- **EBOM 非 BDS 压接点**：`ebom.py` 的 `_is_press_point/_is_press_point_code` 与 `mEbom.bas` 的 `EB_IsPressPoint/EB_IsPressPointCode` 取消 BDS 前缀限制；孔位 R/L 或 BDS 等非 GB 点端可查 `terminal_by_point`，多点按 `&` 全量对齐、同值重复、缺侧 `-`；超声波焊无记录自然保持 `-`；GB 搭铁点不填处理方式。
+- **默认模板升级**：Python `loader.config_dir/ensure_user_config` 在旧用户目录自动补齐缺失的 `00_auto_wirelist.json`，默认模板始终优先 `auto_wirelist`（即使目录只有旧 f57a），显式 f57a 仍兼容；旧 `business_rules` 升级追加新别名且保留用户条目。
+- **VBA 细微同步**：`mReader.RD_NormLoose` 标点过滤包含 ASCII 95 `_`；`mExport` 的 `生成说明` 整页 `NumberFormat="@"`，计数等保持文本类型。未改 `mFileDialog.bas`、`mUI.bas`、`mCoding.bas`。
+
+回归测试（公开仓库只含合成数据）：`pytest tests -v` 31 passed；`run_tests.py` 23/23。旧 F57A 样例行数仍862/总组101/压接组68，普通线跨组复制件不再重复计入物料，聚合物理数量由旧848修正为821。新增 `test_press_bridge_nonbds.py`（普通过桥大组/配置拆分/传递/看板/聚合、SP/SC/SPAU同异值/缺侧/GB排除）及 `test_template_upgrade.py`。
+
+最终 v1.0.1 还在本地用真实客户线表/真实 EBOM 及既有回归样例分别实跑，并与修改后的 Python 黄金输出完成七页值+存储类型逐格核对；具体客户数据、输出行、结果与证据只保存在仓库外 `_handover/macro_work/round2/evidence/`，不提交公开库。公开仓库仅保留不含客户数据的合成回归用例。
+
+## v1.0.0 已实测验证（2026-12-17，WPS 12.1.0.30321 / VBA 7.1，历史记录）
 
 成品副本由真实 WPS COM 打开 → 执行按钮/测试宏 → 保存 → 用 openpyxl 重新读取并与 Python 3.12 黄金输出逐格比较。
 
@@ -94,5 +103,5 @@ $env:PYTHONPATH = "$root\_handover\deps"
 - 本机 WPS VBA 的 `Format$` 数值分支会卡住，因此数值转文本统一用 `SafeNumText`/模块内安全实现；WPS 的横向对齐常量接受 `-4131`（读取原 left 对齐的值），不接受 `-4139`，控制台 UI 已按 WPS 实测修正。
 - `AscW` 返回带符号 16 位字符码；凡涉及中文/全角字符范围判断一律用 `And &HFFFF&` 转无符号 Long，否则中文首尾会被误判为控制字符。
 - `.xls` 源线表由宿主 WPS 直接打开；实机测试主样例与合成夹具是 `.xlsx`，未另造二进制 `.xls`。若 WPS 对伪装成 `.xls` 的 HTML/XML 宽容打开，宏版行为可能与 Python 嗅探提示不同，遇到时请另存为 `.xlsx`。
-- 没有客户真实 EBOM/点位大表示例，相关接口与端到端使用明确标为“合成”的夹具；不得据此宣称真实 EBOM 业务全量覆盖。未做宏数字签名；组织策略禁用 VBA 时需管理员处理。
+- v1.0.1 已用本地真实 EBOM 文件实跑（未提交）；点位表场景仍使用明确标注的合成点位夹具，不代表真实点位主数据全量验证。未做宏数字签名；组织策略禁用 VBA 时需管理员处理。
 - 当前交付为源码提交与本地 `.xlsm` 构建；`dist` 二进制被 `.gitignore` 忽略，不提交到公开库。客户真实线表、合成夹具和生成结果均在 `_handover/macro_work/`（仓库外）。
