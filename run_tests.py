@@ -27,11 +27,12 @@ SAMPLE_NAME = "8320205FJ1_地板线束总成_回路表.xls"
 
 
 def _resolve_sample() -> Path:
-    """样例线表搜索顺序：环境变量 → 旧开发机路径 → 仓库旁的 MBOM生成器/示例 → 仓库 tests/。"""
+    """样例线表搜索顺序：环境变量 → 工作区 测试样例 → 旧开发机路径 → 仓库旁旧目录 → 仓库 tests/。"""
     env = os.environ.get("WIRE2MBOM_SAMPLE")
     if env and Path(env).exists():
         return Path(env)
     candidates = [
+        ROOT.parent / "测试样例" / SAMPLE_NAME,
         Path(r"C:\Users\85039\Music") / SAMPLE_NAME,
         ROOT.parent / "MBOM生成器" / "示例" / SAMPLE_NAME,
         ROOT / "tests" / SAMPLE_NAME,

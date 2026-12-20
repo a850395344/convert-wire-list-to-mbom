@@ -24,15 +24,12 @@ SAMPLE_NAME = "8320205FJ1_地板线束总成_回路表.xls"
 
 
 def _resolve_sample() -> Path:
-    """样例线表搜索顺序：环境变量 → 旧开发机路径 → 仓库旁的 MBOM生成器/示例 → 仓库 tests/。
-
-    旧文件把路径写死成某台开发机的用户目录，换机器后全部用例会被静默跳过；
-    这里保留原路径作为兼容，同时支持换机器与 CI。
-    """
+    """样例线表搜索顺序：环境变量 → 工作区 测试样例 → 旧开发机路径 → 仓库旁旧目录 → 仓库 tests/。"""
     env = os.environ.get("WIRE2MBOM_SAMPLE")
     if env and Path(env).exists():
         return Path(env)
     candidates = [
+        ROOT.parent / "测试样例" / SAMPLE_NAME,
         Path(r"C:\Users\85039\Music") / SAMPLE_NAME,
         ROOT.parent / "MBOM生成器" / "示例" / SAMPLE_NAME,
         ROOT / "tests" / SAMPLE_NAME,
@@ -589,17 +586,17 @@ COMPLEX_NAME = "8320131FJ1_地板线束总成_回路表.xlsx"
 
 
 def _resolve_complex() -> Path:
-    """复杂压接样例：环境变量 → 工作区根目录 → 仓库 tests/。
+    """复杂压接样例：环境变量 → 工作区 测试样例 / 根目录 → 仓库 tests/。
 
-    样例含客户图纸号与物料编码，默认不入库，放在工作区根目录即可。
+    样例含客户图纸号与物料编码，默认不入库，放在工作区 测试样例/ 即可。
     """
     env = os.environ.get("WIRE2MBOM_COMPLEX_SAMPLE")
     if env and Path(env).exists():
         return Path(env)
-    for c in (ROOT.parent / COMPLEX_NAME, ROOT / "tests" / COMPLEX_NAME):
+    for c in (ROOT.parent / "测试样例" / COMPLEX_NAME, ROOT.parent / COMPLEX_NAME, ROOT / "tests" / COMPLEX_NAME):
         if c.exists():
             return c
-    return ROOT.parent / COMPLEX_NAME
+    return ROOT.parent / "测试样例" / COMPLEX_NAME
 
 
 COMPLEX_SRC = _resolve_complex()
