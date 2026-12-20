@@ -809,13 +809,10 @@ def test_kanban_rules_v107(tmp_path):
     assert by_c["PW01"][0]["看板号2"] == by_c["PW02"][0]["看板号2"]
     assert by_c["PW01"][0]["看板号3"] == "-" and by_c["PW02"][0]["看板号3"] == "-"
 
-    # 5. 过桥多焊点压接线：两边单焊点各自 W2，过桥线 W2="-"，整组共用 W3
+    # 5. 过桥多焊点压接线：2 焊点线数相同（2 对 2）时先出现的 SP020 + 过桥线共用 W2，SP021 为 "-"，整组共用 W3
     assert str(by_c["BR_A1"][0]["看板号2"]).startswith("W2")
-    assert by_c["BR_A1"][0]["看板号2"] == by_c["BR_A2"][0]["看板号2"]
-    assert str(by_c["BR_B1"][0]["看板号2"]).startswith("W2")
-    assert by_c["BR_B1"][0]["看板号2"] == by_c["BR_B2"][0]["看板号2"]
-    assert by_c["BR_A1"][0]["看板号2"] != by_c["BR_B1"][0]["看板号2"]
-    assert by_c["BR_MID"][0]["看板号2"] == "-"
+    assert by_c["BR_A1"][0]["看板号2"] == by_c["BR_A2"][0]["看板号2"] == by_c["BR_MID"][0]["看板号2"]
+    assert by_c["BR_B1"][0]["看板号2"] == "-" and by_c["BR_B2"][0]["看板号2"] == "-"
     br_w3 = {by_c[c][0]["看板号3"] for c in ("BR_A1", "BR_A2", "BR_MID", "BR_B1", "BR_B2")}
     assert len(br_w3) == 1 and next(iter(br_w3)).startswith("W3")
 
@@ -893,3 +890,85 @@ def test_kanban_custom_starts_v108(tmp_path):
     assert w1_seq[0] == "W1T09Y1100001" and w1_seq[1] == "W1T09Y1100002"
     assert w2_seq[0] == "W2T09Y1100099" and w2_seq[1] == "W2T09Y1100100"
     assert w3_seq == ["W383250100001", "W383250100002"]
+
+def test_kanban_bridge_topologies_v109(tmp_path):
+    """验证 v1.0.9 过桥拓扑 W2 分配规则：
+    1) 2 焊点过桥线数不等（2 vs 4）：线多侧 SP + 过桥线共用 W2，线少侧 SP 为 "-"，整组 W3；
+    2) 3+ 焊点星形过桥（如 LP071 含枢纽 SP108 与外端 SP109/SP110）：中间枢纽 SP108 为 "-"，
+       外端叶 SP109/SP110 连同各自过桥线分别给 W2，整组 W3；
+    3) 含 2 焊点过桥的压接搭铁线同按线多侧 SP + 过桥给 W2、少侧 "-", 整组给 W3。
+    """
+    import openpyxl
+    from wire2mbom.core.points import PointsTable
+
+    src = tmp_path / "bridge_topos_v109.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append(["项目", "T09Y1", "版本", "V1", "日期", "2026.12.20"])
+    ws.append(["回路号", "线径", "颜色", "线种", "绞合线", "备注",
+               "左标号", "左孔位", "左端子", "左防水栓",
+               "右标号", "右孔位", "右端子", "右防水栓",
+               "净长度", "配置", "C1", "C2"])
+    rows_in = [
+        # 1. 2-SP 不等线数过桥：SP200 (2 根) 排前、SP201 (4 根) 排后 -> 线多侧 SP201 + B_BR 给 W2，SP200 给 "-"
+        ["A1", "0.5", "R", "FLRY-A", "", "", "SP200", "L", "", "", "H01", "1", "T01", "", "200", "ALL", "X", "X"],
+        ["A2", "0.5", "R", "FLRY-A", "", "", "SP200", "R", "", "", "H02", "1", "T02", "", "210", "ALL", "X", "X"],
+        ["B_BR", "0.5", "R", "FLRY-A", "", "", "SP200", "R", "", "", "SP201", "L", "", "", "180", "ALL", "X", "X"],
+        ["B1", "0.5", "R", "FLRY-A", "", "", "SP201", "L", "", "", "H03", "1", "T03", "", "220", "ALL", "X", "X"],
+        ["B2", "0.5", "R", "FLRY-A", "", "", "SP201", "R", "", "", "H04", "1", "T04", "", "230", "ALL", "X", "X"],
+        ["B3", "0.5", "R", "FLRY-A", "", "", "SP201", "R", "", "", "H05", "1", "T05", "", "240", "ALL", "X", "X"],
+        ["B4", "0.5", "R", "FLRY-A", "", "", "SP201", "L", "", "", "H06", "1", "T06", "", "250", "ALL", "X", "X"],
+        # 2. 3-SP 星形过桥：SP108 (5 根，度=2 为中间枢纽) 连 SP109 (4 根，度=1) 与 SP110 (2 根，度=1)
+        ["L108A", "0.35", "G", "FLRY-A", "", "", "SP108", "L", "", "", "H10", "1", "T10", "", "300", "ALL", "X", "X"],
+        ["L108B", "0.35", "G", "FLRY-A", "", "", "SP108", "L", "", "", "H11", "1", "T11", "", "310", "ALL", "X", "X"],
+        ["L108C", "0.35", "G", "FLRY-A", "", "", "SP108", "R", "", "", "H12", "1", "T12", "", "320", "ALL", "X", "X"],
+        ["L108D", "0.35", "G", "FLRY-A", "", "", "SP108", "R", "", "", "H13", "1", "T13", "", "330", "ALL", "X", "X"],
+        ["L108E", "0.35", "G", "FLRY-A", "", "", "SP108", "L", "", "", "H14", "1", "T14", "", "340", "ALL", "X", "X"],
+        ["L_N", "0.35", "G", "FLRY-A", "", "", "SP108", "R", "", "", "SP109", "L", "", "", "150", "ALL", "X", "X"],
+        ["L_K", "0.35", "G", "FLRY-A", "", "", "SP110", "L", "", "", "SP108", "R", "", "", "160", "ALL", "X", "X"],
+        ["L109A", "0.35", "G", "FLRY-A", "", "", "SP109", "R", "", "", "H15", "1", "T15", "", "350", "ALL", "X", "X"],
+        ["L109B", "0.35", "G", "FLRY-A", "", "", "SP109", "R", "", "", "H16", "1", "T16", "", "360", "ALL", "X", "X"],
+        ["L109C", "0.35", "G", "FLRY-A", "", "", "SP109", "R", "", "", "H17", "1", "T17", "", "370", "ALL", "X", "X"],
+        ["L109D", "0.35", "G", "FLRY-A", "", "", "SP109", "L", "", "", "H18", "1", "T18", "", "380", "ALL", "X", "X"],
+        ["L110A", "0.35", "G", "FLRY-A", "", "", "SP110", "L", "", "", "H19", "1", "T19", "", "390", "ALL", "X", "X"],
+        ["L110B", "0.35", "G", "FLRY-A", "", "", "SP110", "R", "", "", "H20", "1", "T20", "", "400", "ALL", "X", "X"],
+        # 3. 含 2 焊点过桥的压接搭铁：GB01 在 SP301 (1 根单焊点) + 过桥 G_BR + SP302 (3 根单焊点)
+        ["G1", "1.0", "B", "FLRY-A", "", "", "GB01", "1", "", "", "SP301", "L", "", "", "200", "ALL", "X", "X"],
+        ["G_BR", "1.0", "B", "FLRY-A", "", "", "SP301", "R", "", "", "SP302", "L", "", "", "180", "ALL", "X", "X"],
+        ["G2", "0.5", "B", "FLRY-A", "", "", "SP302", "R", "", "", "H21", "1", "T21", "", "210", "ALL", "X", "X"],
+        ["G3", "0.5", "B", "FLRY-A", "", "", "SP302", "R", "", "", "H22", "1", "T22", "", "220", "ALL", "X", "X"],
+        ["G4", "0.5", "B", "FLRY-A", "", "", "SP302", "L", "", "", "H23", "1", "T23", "", "230", "ALL", "X", "X"],
+    ]
+    for r in rows_in:
+        ws.append(r)
+    wb.save(src)
+
+    pts = PointsTable(ground={"GB01": {}})
+    starts = {"1": "W1T09Y100001", "2": "W2T09Y100001", "3": "W3T09Y100001"}
+    res = Pipeline(template=loader.load_template("auto_wirelist"), points=pts, kanban_starts=starts).run(src)
+    assert res.ok
+    by_c = {r["图纸号"]: r for r in res.rows}
+
+    # 1. 2-SP 不等线数过桥：SP200 (A1,A2) 给 "-", SP201 (B1..B4) + B_BR 共用 W2，整组共用 W3
+    assert by_c["A1"]["看板号2"] == "-" and by_c["A2"]["看板号2"] == "-"
+    b_w2 = {by_c[c]["看板号2"] for c in ("B1", "B2", "B3", "B4", "B_BR")}
+    assert len(b_w2) == 1 and next(iter(b_w2)).startswith("W2")
+    assert len({by_c[c]["看板号3"] for c in ("A1", "A2", "B_BR", "B1", "B2", "B3", "B4")}) == 1
+
+    # 2. 3-SP 星形过桥：枢纽 SP108 给 "-"，外端 SP109 (+L_N) 与 SP110 (+L_K) 各自一个 W2，整组共用 W3
+    for c in ("L108A", "L108B", "L108C", "L108D", "L108E"):
+        assert by_c[c]["看板号2"] == "-"
+    w2_109 = {by_c[c]["看板号2"] for c in ("L109A", "L109B", "L109C", "L109D", "L_N")}
+    w2_110 = {by_c[c]["看板号2"] for c in ("L110A", "L110B", "L_K")}
+    assert len(w2_109) == 1 and next(iter(w2_109)).startswith("W2")
+    assert len(w2_110) == 1 and next(iter(w2_110)).startswith("W2")
+    assert w2_109 != w2_110
+    lp_all = ("L108A", "L108B", "L108C", "L108D", "L108E", "L_N", "L_K", "L109A", "L109B", "L109C", "L109D", "L110A", "L110B")
+    assert len({by_c[c]["看板号3"] for c in lp_all}) == 1
+
+    # 3. 含过桥的压接搭铁：SP301 (G1 少) 给 "-"，SP302 (G2..G4) + G_BR 给 W2，整组给 W3
+    assert by_c["G1"]["看板号2"] == "-"
+    g_w2 = {by_c[c]["看板号2"] for c in ("G2", "G3", "G4", "G_BR")}
+    assert len(g_w2) == 1 and next(iter(g_w2)).startswith("W2")
+    assert len({by_c[c]["看板号3"] for c in ("G1", "G_BR", "G2", "G3", "G4")}) == 1

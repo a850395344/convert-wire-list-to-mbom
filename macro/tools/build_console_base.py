@@ -552,13 +552,13 @@ def main() -> None:
     ws_cl.row_dimensions[3].height = 24
 
     info_rows = [
-        (4, "项目定位", "wire2mbom 纯 VBA 表格宏（GPL-3.0）", "汽车线束回路表自动转标准 43+N 列 MBOM 表格宏工具，兼容 WPS 与 Excel（与 Python 核心同源）", False),
+        (4, "项目定位", "wire2mbom 纯 VBA 表格宏（GPL-3.0）", "汽车线束回路表转标准 43+N 列 MBOM 表格宏；已停止维护 .exe 桌面版，现仅保留与维护本表格宏（兼容 WPS 与 Excel）", False),
         (5, "作者主页", "Dream 个人主页与作品集", AUTHOR_HOME, True),
         (6, "Gitee 开源", "国内高速 · 源码与成品发行版", GITEE_REPO, True),
         (7, "GitHub 开源", "国际镜像 · 源码与 Releases", GITHUB_REPO, True),
     ]
     for ir, k_txt, desc_txt, val_txt, is_link in info_rows:
-        ws_cl.row_dimensions[ir].height = 24
+        ws_cl.row_dimensions[ir].height = 32 if ir == 4 else 24
         put(ws_cl, f"A{ir}:B{ir}", k_txt, bg=ALT, font=Font(name=FONT, size=10, bold=True, color=TEXT),
             align=align("left", "center", indent=1))
         put(ws_cl, f"C{ir}:C{ir}", desc_txt, bg=WHITE, font=Font(name=FONT, size=9.5, color=SECOND),
@@ -567,7 +567,7 @@ def main() -> None:
             put_link(ws_cl, f"D{ir}:D{ir}", val_txt, bg=WHITE, font_size=9.5, h="left", indent=1)
         else:
             put(ws_cl, f"D{ir}:D{ir}", val_txt, bg=WHITE, font=Font(name=FONT, size=9.5, color=TEXT),
-                align=align("left", "center", indent=1), merge=False)
+                align=align("left", "center", wrap=True, indent=1), merge=False)
         grid_border(ws_cl, f"A{ir}:D{ir}", STRONG_EDGE)
 
     ws_cl.row_dimensions[8].height = 10

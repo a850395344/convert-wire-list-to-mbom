@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wire2mbom"
-version = "1.6.2"
-description = "线束行业：线表（回路表）转 MBOM 的 Windows 单机工具"
+version = "1.6.9"
+description = "汽车线束回路表转 MBOM 纯 VBA 表格宏工具（含 Python 黄金核对核心与双端回归测试）"
 readme = "README.md"
 license = { text = "GPL-3.0-only" }
 requires-python = ">=3.10"
@@ -18,11 +18,10 @@ dependencies = [
     "openpyxl>=3.1",
     "xlrd>=2.0.1",
     "pandas>=2.2",
-    "PySide6>=6.6",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pyinstaller>=6.6"]
+dev = ["pytest>=8.0"]
 
 [project.urls]
 Homepage = "https://github.com/a850395344/convert-wire-list-to-mbom"
@@ -33,7 +32,6 @@ Issues = "https://github.com/a850395344/convert-wire-list-to-mbom/issues"
 
 [project.scripts]
 wire2mbom = "wire2mbom.cli:main"
-wire2mbom-gui = "wire2mbom.ui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

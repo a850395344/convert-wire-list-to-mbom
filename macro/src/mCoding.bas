@@ -397,41 +397,274 @@ Private Function KC_ExplicitLevels(ByVal rs As Collection, ByVal points As Objec
     End If
 End Function
 
-' 各单焊点侧子组件 W2 分配（过桥/无焊点/排除焊点留 "-"）
+' 记录焊点拓扑节点与首次出现行序
+Private Sub KC_TouchWeldNode(ByVal node As String, ByVal pos As Long, ByRef firstPos As Object, ByRef allNodes As Collection, ByRef bridgeAdj As Object)
+    Dim adj As Object
+    If Not firstPos.Exists(node) Then
+        firstPos.Add node, pos
+        allNodes.Add node
+    End If
+    If Not bridgeAdj.Exists(node) Then
+        Set adj = NewDict()
+        bridgeAdj.Add node, adj
+    End If
+End Sub
+
+' 过桥/多焊点子组件 W2 分配（避免过桥两端都被预压导致 W3 无法再压接）
+' · 2 焊点相桥：线多的一侧 SP + 过桥线给同一个 W2，线少一侧给 "-"；
+' · >=3 焊点相连：中间同时连接多个其他 SP 的枢纽（度>=2）给 "-"，各外端叶 SP（度==1）连各自过桥给 W2；
+' · 若闭环无叶焊点，按互不邻接独立集择线多侧给 W2；严格按表序首次出现递增。
 Private Sub KC_AssignWeldSidesW2(ByRef state As Object, ByVal rs As Collection, ByVal excludeWelds As Object)
-    Dim byWeld As Object, row As Object, wp As Variant, w As String
-    Dim skip As Boolean, wrs As Collection, wk As Variant, w2 As String
-    Set byWeld = NewDict()
-    For Each row In rs
+    Dim bySingle As Object, firstPos As Object, bridgeAdj As Object, allNodes As Collection
+    Dim bridges As Collection, buckets As Object, bucketMinPos As Object
+    Dim row As Object, wp As Variant, w As String, idx As Long, nRows As Long
+    Dim okAdd As Boolean, activeWp As Collection, activeArr() As String
+    Dim i As Long, j As Long, u As String, v As String, sCol As Collection
+    Dim visited As Object, selectedSps As Object, startItem As Variant, startNode As String
+    Dim comp As Collection, qIdx As Long, curNode As String, adjSet As Object, nb As Variant, nxt As String
+    Dim eligible As Collection, item As Variant, bestW As String, bestCnt As Long, bestPos As Long
+    Dim candCnt As Long, candPos As Long, isBetter As Boolean
+    Dim leaves As Collection, ranked() As String, rCnt As Long, aW As String, posKey As String
+    Dim nbConflict As Boolean, brItem As Variant, brIdx As Long, brWp As Variant, chosenW As String
+    Dim orderedSps() As String, ordCnt As Long, tmpW As String, wrs As Collection, w2 As String
+    Dim bItems As Collection, bi As Variant
+
+    Set bySingle = NewDict()
+    Set firstPos = NewDict()
+    Set bridgeAdj = NewDict()
+    Set allNodes = New Collection
+    Set bridges = New Collection
+    nRows = rs.Count
+
+    For idx = 1 To nRows
+        Set row = rs(idx)
+        row("看板号2") = "-"
         wp = KC_WeldParts(row)
-        skip = True
         If Not ArrIsEmpty(wp) Then
             If UBound(wp) - LBound(wp) + 1 = 1 Then
                 w = CStr(wp(LBound(wp)))
-                skip = False
+                okAdd = True
                 If Not excludeWelds Is Nothing Then
-                    If excludeWelds.Exists(w) Then skip = True
+                    If excludeWelds.Exists(w) Then okAdd = False
+                End If
+                If okAdd Then
+                    KC_TouchWeldNode w, idx, firstPos, allNodes, bridgeAdj
+                    If Not bySingle.Exists(w) Then
+                        Set sCol = New Collection
+                        bySingle.Add w, sCol
+                    End If
+                    bySingle(w).Add idx
+                End If
+            Else
+                Set activeWp = New Collection
+                Dim seenActive As Object
+                Set seenActive = NewDict()
+                For i = LBound(wp) To UBound(wp)
+                    w = CStr(wp(i))
+                    okAdd = True
+                    If Not excludeWelds Is Nothing Then
+                        If excludeWelds.Exists(w) Then okAdd = False
+                    End If
+                    If okAdd Then
+                        KC_TouchWeldNode w, idx, firstPos, allNodes, bridgeAdj
+                        If Not seenActive.Exists(w) Then
+                            seenActive.Add w, True
+                            activeWp.Add w
+                        End If
+                    End If
+                Next i
+                If activeWp.Count > 0 Then
+                    ReDim activeArr(0 To activeWp.Count - 1)
+                    For i = 1 To activeWp.Count
+                        activeArr(i - 1) = CStr(activeWp(i))
+                    Next i
+                    For i = 0 To UBound(activeArr)
+                        u = activeArr(i)
+                        For j = i + 1 To UBound(activeArr)
+                            v = activeArr(j)
+                            bridgeAdj(u)(v) = True
+                            bridgeAdj(v)(u) = True
+                        Next j
+                    Next i
+                    bridges.Add Array(idx, activeArr)
                 End If
             End If
         End If
-        If skip Then
-            row("看板号2") = "-"
-        Else
-            If Not byWeld.Exists(w) Then
-                Set wrs = New Collection
-                byWeld.Add w, wrs
+    Next idx
+
+    Set visited = NewDict()
+    Set selectedSps = NewDict()
+    For Each startItem In allNodes
+        startNode = CStr(startItem)
+        If Not visited.Exists(startNode) Then
+            Set comp = New Collection
+            visited.Add startNode, True
+            comp.Add startNode
+            qIdx = 1
+            Do While qIdx <= comp.Count
+                curNode = CStr(comp(qIdx))
+                qIdx = qIdx + 1
+                Set adjSet = bridgeAdj(curNode)
+                For Each nb In adjSet.Keys
+                    nxt = CStr(nb)
+                    If Not visited.Exists(nxt) Then
+                        visited.Add nxt, True
+                        comp.Add nxt
+                    End If
+                Next nb
+            Loop
+
+            Set eligible = New Collection
+            For Each item In comp
+                w = CStr(item)
+                If bySingle.Exists(w) Then
+                    If bySingle(w).Count > 0 Then eligible.Add w
+                End If
+            Next item
+
+            If eligible.Count > 0 Then
+                If comp.Count = 1 Then
+                    selectedSps(CStr(comp(1))) = True
+                ElseIf comp.Count = 2 Then
+                    bestW = ""
+                    bestCnt = -1
+                    bestPos = nRows + 1
+                    For Each item In eligible
+                        w = CStr(item)
+                        candCnt = bySingle(w).Count
+                        candPos = CLng(firstPos(w))
+                        isBetter = (candCnt > bestCnt)
+                        If candCnt = bestCnt Then isBetter = (candPos < bestPos)
+                        If isBetter Then
+                            bestW = w
+                            bestCnt = candCnt
+                            bestPos = candPos
+                        End If
+                    Next item
+                    If Len(bestW) > 0 Then selectedSps(bestW) = True
+                Else
+                    Set leaves = New Collection
+                    For Each item In eligible
+                        w = CStr(item)
+                        If bridgeAdj(w).Count = 1 Then leaves.Add w
+                    Next item
+                    If leaves.Count > 0 Then
+                        For Each item In leaves
+                            selectedSps(CStr(item)) = True
+                        Next item
+                    Else
+                        rCnt = eligible.Count
+                        ReDim ranked(0 To rCnt - 1)
+                        For i = 1 To rCnt
+                            ranked(i - 1) = CStr(eligible(i))
+                        Next i
+                        For i = 1 To rCnt - 1
+                            tmpW = ranked(i)
+                            candCnt = bySingle(tmpW).Count
+                            candPos = CLng(firstPos(tmpW))
+                            j = i - 1
+                            Do While j >= 0
+                                bestCnt = bySingle(ranked(j)).Count
+                                bestPos = CLng(firstPos(ranked(j)))
+                                isBetter = (candCnt > bestCnt)
+                                If candCnt = bestCnt Then isBetter = (candPos < bestPos)
+                                If Not isBetter Then Exit Do
+                                ranked(j + 1) = ranked(j)
+                                j = j - 1
+                            Loop
+                            ranked(j + 1) = tmpW
+                        Next i
+                        For i = 0 To rCnt - 1
+                            aW = ranked(i)
+                            nbConflict = False
+                            Set adjSet = bridgeAdj(aW)
+                            For Each nb In adjSet.Keys
+                                If selectedSps.Exists(CStr(nb)) Then
+                                    nbConflict = True
+                                    Exit For
+                                End If
+                            Next nb
+                            If Not nbConflict Then selectedSps(aW) = True
+                        Next i
+                    End If
+                End If
             End If
-            byWeld(w).Add row
         End If
-    Next row
-    For Each wk In byWeld.Keys
-        w = CStr(wk)
-        Set wrs = byWeld(w)
+    Next startItem
+
+    Set buckets = NewDict()
+    Set bucketMinPos = NewDict()
+    For Each item In selectedSps.Keys
+        w = CStr(item)
+        Set sCol = New Collection
+        buckets.Add w, sCol
+        bucketMinPos.Add w, nRows + 1
+        If bySingle.Exists(w) Then
+            For Each bi In bySingle(w)
+                idx = CLng(bi)
+                sCol.Add idx
+                If idx < CLng(bucketMinPos(w)) Then bucketMinPos(w) = idx
+            Next bi
+        End If
+    Next item
+
+    For Each brItem In bridges
+        brIdx = CLng(brItem(0))
+        brWp = brItem(1)
+        chosenW = ""
+        For i = LBound(brWp) To UBound(brWp)
+            w = CStr(brWp(i))
+            If selectedSps.Exists(w) Then
+                chosenW = w
+                Exit For
+            End If
+        Next i
+        If Len(chosenW) > 0 Then
+            buckets(chosenW).Add brIdx
+            If brIdx < CLng(bucketMinPos(chosenW)) Then bucketMinPos(chosenW) = brIdx
+        End If
+    Next brItem
+
+    ordCnt = 0
+    For Each item In buckets.Keys
+        w = CStr(item)
+        If buckets(w).Count > 0 Then ordCnt = ordCnt + 1
+    Next item
+    If ordCnt = 0 Then Exit Sub
+
+    ReDim orderedSps(0 To ordCnt - 1)
+    i = 0
+    For Each item In buckets.Keys
+        w = CStr(item)
+        If buckets(w).Count > 0 Then
+            orderedSps(i) = w
+            i = i + 1
+        End If
+    Next item
+    For i = 1 To ordCnt - 1
+        tmpW = orderedSps(i)
+        candPos = CLng(bucketMinPos(tmpW))
+        j = i - 1
+        Do While j >= 0
+            If CLng(bucketMinPos(orderedSps(j))) <= candPos Then Exit Do
+            orderedSps(j + 1) = orderedSps(j)
+            j = j - 1
+        Loop
+        orderedSps(j + 1) = tmpW
+    Next i
+
+    For i = 0 To ordCnt - 1
+        w = orderedSps(i)
+        Set bItems = buckets(w)
+        Set wrs = New Collection
+        For Each bi In bItems
+            wrs.Add rs(CLng(bi))
+        Next bi
         w2 = KC_Code(state, "2", "WELD|" & w & "|" & KC_MemberSig(wrs))
         For Each row In wrs
             row("看板号2") = w2
         Next row
-    Next wk
+    Next i
 End Sub
 
 Private Function KC_GroundCats(ByVal rulesObj As Object) As Object

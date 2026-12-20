@@ -49,3 +49,5 @@ docs/demo/8320231FJ1_EBOM填充_MBOM模板_交付版_1.xlsx
 # 表格宏成品与构建产物（不入公开库）
 *.xlsm
 !macro/**
+macro/dist/
+

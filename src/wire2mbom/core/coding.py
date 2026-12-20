@@ -14,8 +14,10 @@
   5) 压接搭铁线（含压接点 + 搭铁点，“先压接点，最后再搭铁”）：
      各单焊点侧按 WELD|焊点|成员 分配 W2（过桥/纯搭铁分支 W2='-'），整组共用一个 W3。
   6) 简单单焊点压接线（仅 1 个压接点且无过桥，与线径无关）：整组共用一个 W2（W3='-'）。
-  7) 多焊点/含过桥压接大组：过桥线两边的单焊点压接线各给一个 W2（按 WELD|焊点|成员 跨配置复用），
-     过桥线本身不填 W2（'-'），整组共用一个 W3。
+  7) 多焊点/含过桥压接大组：整组共用一个 W3，W2 按过桥拓扑仅给可先预压的一侧——
+     · 2 焊点相桥：线多的一侧 SP + 过桥线给同一个 W2（先把这端压成带过桥尾巴的半成品），线少一侧给 '-'；
+     · ≥3 焊点相连：同时连接多个其他焊点的中间枢纽 SP 不给 W2（'-'），各外端叶 SP（度=1）连同各自过桥线各给 W2；
+     （若闭环无叶焊点，按互不邻接独立集择线多侧给 W2；相同成员组合跨配置严格复用同一 W2）
   8) 双绞压接线大组：各 TW 双绞线按 TW|组号|成员 分配 W2（相同组合跨配置严格复用同一 W2），
      非 TW 且不在 TW 焊点上的单焊点分支按 WELD 分配 W2，过桥/直接并入 TW 焊点的分支 W2='-'，
      整组共用一个 W3。
@@ -169,17 +171,96 @@ class KanbanCoder:
         cache[key] = code
         return code
 
-    # ---- 各单焊点侧子组件 W2 分配（过桥/无焊点/排除焊点留 '-'）
+    # ---- 过桥/多焊点子组件 W2 分配（避免过桥两端都被预压导致 W3 无法再压接）
     def _assign_weld_sides_w2(self, rs: list[dict], exclude_welds: set[str] | None = None) -> None:
         excl = exclude_welds or set()
-        by_weld: dict[str, list[dict]] = collections.OrderedDict()
-        for r in rs:
+        by_single: dict[str, list[dict]] = collections.OrderedDict()
+        first_pos: dict[str, int] = {}
+        bridges: list[tuple[int, dict, list[str]]] = []
+        bridge_adj: dict[str, set[str]] = collections.OrderedDict()
+        all_nodes: list[str] = []
+
+        def _touch(node: str, pos: int) -> None:
+            if node not in first_pos:
+                first_pos[node] = pos
+                all_nodes.append(node)
+            bridge_adj.setdefault(node, set())
+
+        for idx, r in enumerate(rs):
+            r["看板号2"] = NULL
             wp = _weld_parts(r)
-            if len(wp) == 1 and wp[0] not in excl:
-                by_weld.setdefault(wp[0], []).append(r)
+            if len(wp) == 1:
+                w = wp[0]
+                if w not in excl:
+                    _touch(w, idx)
+                    by_single.setdefault(w, []).append(r)
+            elif len(wp) >= 2:
+                active_wp: list[str] = []
+                for w in wp:
+                    if w not in excl:
+                        _touch(w, idx)
+                        if w not in active_wp:
+                            active_wp.append(w)
+                for i in range(len(active_wp)):
+                    for j in range(i + 1, len(active_wp)):
+                        u, v = active_wp[i], active_wp[j]
+                        bridge_adj[u].add(v)
+                        bridge_adj[v].add(u)
+                if active_wp:
+                    bridges.append((idx, r, active_wp))
+
+        visited: set[str] = set()
+        selected_sps: set[str] = set()
+        for start in all_nodes:
+            if start in visited:
+                continue
+            comp: list[str] = []
+            queue = collections.deque([start])
+            visited.add(start)
+            while queue:
+                cur = queue.popleft()
+                comp.append(cur)
+                for nxt in bridge_adj[cur]:
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        queue.append(nxt)
+
+            eligible = [w for w in comp if by_single.get(w)]
+            if not eligible:
+                continue
+            if len(comp) == 1:
+                selected_sps.add(comp[0])
+            elif len(comp) == 2:
+                winner = max(eligible, key=lambda w: (len(by_single[w]), -first_pos[w]))
+                selected_sps.add(winner)
             else:
-                r["看板号2"] = NULL
-        for w, wrs in by_weld.items():
+                # 3+ SP：中间同时连多个其他 SP 的枢纽（度>=2）留 '-' 到 W3 再压；各外端 SP（度==1）先给 W2
+                leaves = [w for w in eligible if len(bridge_adj[w]) == 1]
+                if leaves:
+                    for w in leaves:
+                        selected_sps.add(w)
+                else:
+                    ranked = sorted(eligible, key=lambda w: (-len(by_single[w]), first_pos[w]))
+                    for w in ranked:
+                        if not any(nb in selected_sps for nb in bridge_adj[w]):
+                            selected_sps.add(w)
+
+        buckets: dict[str, list[tuple[int, dict]]] = collections.OrderedDict((w, []) for w in selected_sps)
+        for idx, r in enumerate(rs):
+            wp = _weld_parts(r)
+            if len(wp) == 1 and wp[0] in selected_sps:
+                buckets[wp[0]].append((idx, r))
+        for idx, r, active_wp in bridges:
+            chosen = [w for w in active_wp if w in selected_sps]
+            if chosen:
+                buckets[chosen[0]].append((idx, r))
+
+        ordered_sps = sorted(
+            [w for w, items in buckets.items() if items],
+            key=lambda w: min(pos for pos, _r in buckets[w]),
+        )
+        for w in ordered_sps:
+            wrs = [r for _pos, r in buckets[w]]
             w2 = self._code("2", "WELD|%s|%s" % (w, _member_sig(wrs)))
             for r in wrs:
                 r["看板号2"] = w2

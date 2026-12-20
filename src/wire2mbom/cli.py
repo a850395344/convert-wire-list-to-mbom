@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
-"""命令行入口（无界面核心流程，可单独跑、可被 pytest/批处理调用）。
+"""命令行入口（无界面黄金核心对照，供 pytest / 批处理校验使用）。
 
 用法：
     python run_cli.py convert --src "xxx回路表.xls" --out "xxx_MBOM.xlsx"
     python run_cli.py convert --src ... --out ... --template f57a_wirelist
     python run_cli.py templates
-    python run_cli.py check-update
+    python run_cli.py changelog
 """
 from __future__ import annotations
 
 import argparse
 import sys
-import time
 
 from .config import loader
 from .core.pipeline import Pipeline
@@ -80,30 +79,13 @@ def cmd_changelog(_args) -> int:
     return 0
 
 
-def cmd_check_update(_args) -> int:
-    from .updater.gitee import check_latest
-    cfg = loader.load_updater()
-    print("当前版本：%s" % loader.current_version())
-    info = check_latest(cfg)
-    if not info:
-        print("检查失败（网络/仓库配置问题），详见日志")
-        return 1
-    if info.get("no_release"):
-        print("仓库还没有发布任何 Release（最新版本 = 当前版本）")
-        return 0
-    print("最新版本：%s" % info.get("version"))
-    print("下载地址：%s" % info.get("asset_url") or "-")
-    print("更新说明：%s" % (info.get("body") or "").strip()[:300])
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="wire2mbom", description="线表转 MBOM（核心 CLI）")
+    ap = argparse.ArgumentParser(prog="wire2mbom", description="线表转 MBOM（核心校验 CLI；正式交付为纯 VBA 表格宏）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("convert", help="转换并导出 MBOM")
-    p.add_argument("--src", required=True, help="线表 Excel（.xls/.xlsx）")
-    p.add_argument("--points", help="点位表（压接线/搭铁线点位，可选；模板可用 run_gui 里下载）")
+    p.add_argument("--src", required=True, help="线表 Excel（.xls/.xlsx/.xlsm）")
+    p.add_argument("--points", help="点位表（压接线/搭铁线点位，可选；可在表格宏操作台下载模板）")
     p.add_argument("--out", required=False, help="输出 MBOM 路径（默认同目录 *_MBOM.xlsx）")
     p.add_argument("--template", default=None, help="模板 id（默认第一个）")
     p.add_argument("--sheet", default=None, help="指定 Sheet 名称或序号（从 0 开始，默认自动选表）")
@@ -112,9 +94,6 @@ def main(argv: list[str] | None = None) -> int:
 
     p2 = sub.add_parser("templates", help="列出可用线表模板")
     p2.set_defaults(func=cmd_templates)
-
-    p3 = sub.add_parser("check-update", help="检查 Gitee 最新 Release")
-    p3.set_defaults(func=cmd_check_update)
 
     p4 = sub.add_parser("changelog", help="打印版本日志（CHANGELOG.md）")
     p4.set_defaults(func=cmd_changelog)
