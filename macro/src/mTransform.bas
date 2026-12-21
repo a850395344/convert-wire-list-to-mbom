@@ -373,51 +373,9 @@ Public Function TR_WeldOf(ByVal rec As Object, Optional ByVal rulesObj As Object
         TR_WeldOf = Array(JoinExact(carr, sep), JoinExact(darr, sep))
         Exit Function
     End If
-    Dim code As String
-    W2M_Trace "TR_WeldOf: checking note weld"
-    code = TR_FRaw(f, "_note_weld")
-    If Len(code) = 0 Then code = RL_NoteWeldCode(TR_FRaw(f, "备注"), rules)
-    Dim pw As Object
+    Dim pw As Object, info As Object, iv As Variant, d As String
     Set pw = TR_PointsWeldTable(points)
-    If Len(code) > 0 Then
-        Dim info As Object
-        Set info = Nothing
-        If Not pw Is Nothing Then
-            If pw.Exists(UCase$(code)) Then
-                Dim iv As Variant
-                iv = pw(UCase$(code))
-                If IsObject(iv) Then Set info = iv
-            End If
-        End If
-        Dim d As String
-        d = TR_DictText(info, "dir")
-        If Len(d) > 0 Then
-            TR_WeldOf = Array(code, d)
-            Exit Function
-        End If
-        Dim sarr() As String
-        ReDim sarr(0 To 1)
-        sarr(0) = UCase$(PyStrip(TR_FRaw(f, "左孔位")))
-        sarr(1) = UCase$(PyStrip(TR_FRaw(f, "右孔位")))
-        Dim sdirs As Collection
-        Set sdirs = New Collection
-        For i = 0 To 1
-            If sarr(i) = "R" Or sarr(i) = "L" Then sdirs.Add sarr(i)
-        Next i
-        If sdirs.Count > 0 Then
-            Dim svals() As Variant
-            ReDim svals(0 To sdirs.Count - 1)
-            For i = 1 To sdirs.Count
-                svals(i - 1) = CStr(sdirs(i))
-            Next i
-            TR_WeldOf = Array(code, JoinExact(svals, "&"))
-        Else
-            TR_WeldOf = Array(code, TR_NULL)
-        End If
-        Exit Function
-    End If
-    ' 点位表能识别压接点：左/右标号本身是压接点时，按压接处理。
-    W2M_Trace "TR_WeldOf: returning plain code=" & code
+    ' 点位表能识别压接点：左/右标号本身是压接点时，按压接处理（不参考备注）。
     If Not pw Is Nothing Then
         Dim fn As String
         For i = 1 To 2

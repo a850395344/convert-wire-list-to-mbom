@@ -76,10 +76,10 @@ def main() -> int:
     # ---- 转换
     rows, stats = build_rows(meta, variants, records, rules)
     check("输出 848 行（配置列全空=不选，不生成）", len(rows) == 862, str(len(rows)))
-    check("焊点行 379 / 过桥 11", stats["焊点行数"] == 393 and stats["过桥行数"] == 13,
+    check("焊点行 391 / 过桥 13", stats["焊点行数"] == 391 and stats["过桥行数"] == 13,
           "%s/%s" % (stats["焊点行数"], stats["过桥行数"]))
-    check("总组数 101", stats["总组数"] == 101, str(stats["总组数"]))
-    check("组数分布", stats["组数"].get("压接线") == 68 and stats["组数"].get("双绞压接线") == 17,
+    check("总组数 99", stats["总组数"] == 99, str(stats["总组数"]))
+    check("组数分布", stats["组数"].get("压接线") == 66 and stats["组数"].get("双绞压接线") == 17,
           str(stats["组数"]))
 
     # ---- 分组细节
@@ -107,11 +107,11 @@ def main() -> int:
     check("过桥 13 条配置记录 / 无单独过桥组", len(bridges) == 13
           and all(group_key(r, rules) is not None for r in bridges))
 
-    # ---- 备注焊点
-    for code, weld in (("PFR05-1", "BDS101"), ("RD209-1", "BDS813")):
+    # ---- 停用备注焊点（无 R/L 孔位的备注含“焊点”保持单线）
+    for code in ("PFR05-1", "RD209-1"):
         hit = [r for r in rows if r["图纸号"] == code]
-        check("备注焊点 %s→%s" % (code, weld), bool(hit) and hit[0]["焊点代号"] == weld
-              and hit[0]["材料名称"] == "压接线", str(hit[0]["焊点代号"] if hit else None))
+        check("停用备注焊点 %s→单线" % code, bool(hit) and hit[0]["焊点代号"] == "-"
+              and hit[0]["材料名称"] == "单线", str((hit[0]["材料名称"], hit[0]["焊点代号"]) if hit else None))
 
     # ---- 看板号
     coder = KanbanCoder(rules, meta)

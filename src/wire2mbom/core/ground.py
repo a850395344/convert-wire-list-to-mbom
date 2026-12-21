@@ -44,9 +44,6 @@ def _press_codes(rec, rules: dict, points=None) -> set[str]:
             out.add(lab.upper())
         elif points is not None and lab.upper() in {str(x).upper() for x in points.weld_codes}:
             out.add(lab.upper())
-    note = _norm(f.get("_note_weld")) or note_weld_code(f.get("备注"), rules)
-    if note:
-        out.add(note.upper())
     return out
 
 

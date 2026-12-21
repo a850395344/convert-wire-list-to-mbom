@@ -111,8 +111,10 @@ def cfg_weight(cfg: str) -> int:
 
 
 def note_weld_code(note: str, rules: dict) -> str | None:
-    """从备注里识别焊点（如 BDS101焊点）。"""
-    pattern = rules.get("weld", {}).get("note_pattern", r"([A-Za-z0-9]+)焊点")
+    """已停用从备注识别焊点：仅当配置显式提供非空 weld.note_pattern 时才匹配。"""
+    pattern = str((rules.get("weld", {}) or {}).get("note_pattern") or "").strip()
+    if not pattern:
+        return None
     m = re.search(pattern, note or "")
     return m.group(1) if m else None
 

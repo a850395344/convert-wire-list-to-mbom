@@ -250,8 +250,8 @@
       "L"
     ],
     "bridge_separator": "&",
-    "note_pattern": "([A-Za-z0-9]+)焊点",
-    "note_pattern_comment": "焊点只写在备注里的情况，如 BDS101焊点"
+    "note_pattern": "",
+    "note_pattern_comment": "已停用：不再从备注识别焊点/压接线（仅保留真实孔位 R/L 与点位表识别）"
   },
   "material_rules": [
     {
@@ -305,10 +305,6 @@
     {
       "category": "压接线",
       "has_weld": true
-    },
-    {
-      "category": "压接线",
-      "note_contains": "焊点"
     },
     {
       "category": "单线"

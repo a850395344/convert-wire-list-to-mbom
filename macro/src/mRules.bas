@@ -309,16 +309,16 @@ Public Function RL_CfgWeight(ByVal cfg As String) As Long
     End If
 End Function
 
-' 从备注里识别焊点（如 BDS101焊点 → BDS101）；无匹配返回 ""。
+' 已停用从备注识别焊点：仅当配置显式提供非空 weld.note_pattern 时才匹配；无匹配返回 ""。
 Public Function RL_NoteWeldCode(ByVal note As String, Optional ByVal rulesObj As Object = Nothing) As String
     Dim r As Object, weld As Variant, pattern As String
-    pattern = "([A-Za-z0-9]+)焊点"
+    pattern = ""
     Set r = RL_RulesOr(rulesObj)
     If r.Exists("weld") Then
         If TypeName(r("weld")) = "Dictionary" Then
             Set weld = r("weld")
             If weld.Exists("note_pattern") Then
-                pattern = RL_Str(weld("note_pattern"))
+                pattern = PyStrip(RL_Str(weld("note_pattern")))
             End If
         End If
     End If

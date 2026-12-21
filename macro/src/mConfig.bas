@@ -66,7 +66,6 @@ Private Function CFG_Rules() As Variant
     Dim v30 As Object
     Dim v31 As Object
     Dim v32 As Object
-    Dim v33 As Object
     Set v1 = NewDict()
     v1.Add "version", "1.0"
     Set v2 = NewDict()
@@ -103,8 +102,8 @@ Private Function CFG_Rules() As Variant
     Set v5 = NewDict()
     v5.Add "direction_values", Array("R", "L")
     v5.Add "bridge_separator", "&"
-    v5.Add "note_pattern", "([A-Za-z0-9]+)焊点"
-    v5.Add "note_pattern_comment", "焊点只写在备注里的情况，如 BDS101焊点"
+    v5.Add "note_pattern", ""
+    v5.Add "note_pattern_comment", "已停用：不再从备注识别焊点/压接线（仅保留真实孔位 R/L 与点位表识别）"
     v1.Add "weld", v5
     Set v6 = NewDict()
     v6.Add "category", "铝线"
@@ -145,164 +144,161 @@ Private Function CFG_Rules() As Variant
     v16.Add "category", "压接线"
     v16.Add "has_weld", True
     Set v17 = NewDict()
-    v17.Add "category", "压接线"
-    v17.Add "note_contains", "焊点"
-    Set v18 = NewDict()
-    v18.Add "category", "单线"
-    v1.Add "material_rules", Array(v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18)
+    v17.Add "category", "单线"
+    v1.Add "material_rules", Array(v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17)
     v1.Add "material_order", Array("铝线", "单线", "屏蔽层引线", "屏蔽线", "双绞线", "天线", "气囊总成", "搭铁单线", "压接搭铁线", "并头搭铁线", "压接线", "双绞压接线")
     v1.Add "weld_categories", Array("压接线", "双绞压接线", "屏蔽层引线")
     v1.Add "grouped_categories", Array("压接线", "双绞压接线", "屏蔽线", "屏蔽层引线", "天线", "气囊总成", "铝线", "搭铁单线", "压接搭铁线", "并头搭铁线")
     v1.Add "continuous_categories", Array("单线", "双绞线")
+    Set v18 = NewDict()
+    v18.Add "tw_group_field", "绞合线"
+    v18.Add "mc_group_field", "绞合线"
+    v18.Add "total_group_field", "备注"
+    v18.Add "customer_group_field", "客户号"
+    v18.Add "comment", "焊点类按 焊点×配置组；过桥线单独成组；双绞线/单线连续段；屏蔽线按 MC；天线按备注总成；气囊/铝线按客户号"
+    v1.Add "grouping", v18
     Set v19 = NewDict()
-    v19.Add "tw_group_field", "绞合线"
-    v19.Add "mc_group_field", "绞合线"
-    v19.Add "total_group_field", "备注"
-    v19.Add "customer_group_field", "客户号"
-    v19.Add "comment", "焊点类按 焊点×配置组；过桥线单独成组；双绞线/单线连续段；屏蔽线按 MC；天线按备注总成；气囊/铝线按客户号"
-    v1.Add "grouping", v19
+    v19.Add "keys", Array("材料名称", "规格", "颜色", "下料长度_绞合后", "端子1", "端子2")
+    v19.Add "quantity_field", "数量"
+    v19.Add "comment", "相同物料聚合口径：材料名称+规格+颜色+绞后长度+端子1+端子2（可在这里增删字段）"
+    v1.Add "aggregation", v19
     Set v20 = NewDict()
-    v20.Add "keys", Array("材料名称", "规格", "颜色", "下料长度_绞合后", "端子1", "端子2")
-    v20.Add "quantity_field", "数量"
-    v20.Add "comment", "相同物料聚合口径：材料名称+规格+颜色+绞后长度+端子1+端子2（可在这里增删字段）"
-    v1.Add "aggregation", v20
+    v20.Add "required_fields", Array("回路号", "左标号", "右标号")
+    v20.Add "require_gauge", True
+    v20.Add "require_color", True
+    v20.Add "warn_empty_length", True
+    v20.Add "warn_note_weld_direction", True
+    v20.Add "warn_variant_empty", True
+    v20.Add "warn_connector_terminal_empty", True
+    v20.Add "ground_comment", "标号以这些前缀开头的端点是搭铁点（如 GB10/GB04），搭铁端不需要端子型号，端为空不告警"
+    v1.Add "validation", v20
     Set v21 = NewDict()
-    v21.Add "required_fields", Array("回路号", "左标号", "右标号")
-    v21.Add "require_gauge", True
-    v21.Add "require_color", True
-    v21.Add "warn_empty_length", True
-    v21.Add "warn_note_weld_direction", True
-    v21.Add "warn_variant_empty", True
-    v21.Add "warn_connector_terminal_empty", True
-    v21.Add "ground_comment", "标号以这些前缀开头的端点是搭铁点（如 GB10/GB04），搭铁端不需要端子型号，端为空不告警"
-    v1.Add "validation", v21
     Set v22 = NewDict()
+    v22.Add "3", "复杂焊接完成品"
+    v22.Add "2", "手动压接完成品"
+    v22.Add "1", "下料完成品"
+    v21.Add "levels", v22
+    v21.Add "code_pattern", "W{level}{project}{area}{seq:05d}"
     Set v23 = NewDict()
-    v23.Add "3", "复杂焊接完成品"
-    v23.Add "2", "手动压接完成品"
-    v23.Add "1", "下料完成品"
-    v22.Add "levels", v23
-    v22.Add "code_pattern", "W{level}{project}{area}{seq:05d}"
+    v23.Add "field", "图纸号"
+    v23.Add "slice", Array(3, 8)
+    v23.Add "fallback", "00000"
+    v21.Add "project_from", v23
+    v21.Add "area_default", "1"
+    v21.Add "seq_start", 1
+    v21.Add "address_data_present", False
+    v21.Add "address_db_table", "kanban_address"
+    v21.Add "comment", "地址系统数据到位后：address_data_present=true，并把 (key, level) -> 编码 导入 SQLite 表 kanban_address；否则生成占位码并给校验提示"
+    v21.Add "level4_note", "看板4 是“这个配置的”配置级，不属于导线 MBOM；导线只看板 1~3，不做 4"
+    v1.Add "kanban", v21
     Set v24 = NewDict()
-    v24.Add "field", "图纸号"
-    v24.Add "slice", Array(3, 8)
-    v24.Add "fallback", "00000"
-    v22.Add "project_from", v24
-    v22.Add "area_default", "1"
-    v22.Add "seq_start", 1
-    v22.Add "address_data_present", False
-    v22.Add "address_db_table", "kanban_address"
-    v22.Add "comment", "地址系统数据到位后：address_data_present=true，并把 (key, level) -> 编码 导入 SQLite 表 kanban_address；否则生成占位码并给校验提示"
-    v22.Add "level4_note", "看板4 是“这个配置的”配置级，不属于导线 MBOM；导线只看板 1~3，不做 4"
-    v1.Add "kanban", v22
+    v24.Add "contains_categories", Array("双绞压接线", "压接搭铁线")
+    v24.Add "bridge_is_complex", True
+    v24.Add "min_gauge", Null
+    v24.Add "comment", "复杂焊点判据（对应看板3）：双绞压接大组、含过桥多焊点压接大组、压接搭铁组；与线径大小无关"
+    v1.Add "complex_weld", v24
     Set v25 = NewDict()
-    v25.Add "contains_categories", Array("双绞压接线", "压接搭铁线")
-    v25.Add "bridge_is_complex", True
-    v25.Add "min_gauge", Null
-    v25.Add "comment", "复杂焊点判据（对应看板3）：双绞压接大组、含过桥多焊点压接大组、压接搭铁组；与线径大小无关"
-    v1.Add "complex_weld", v25
     Set v26 = NewDict()
+    v26.Add "mbom", "MBOM"
+    v26.Add "missing", "缺项清单"
+    v26.Add "crimp", "合压待确认"
+    v26.Add "source_gaps", "源数据缺项"
+    v26.Add "material_summary", "物料汇总"
+    v26.Add "trace", "来源追溯"
+    v26.Add "notes", "生成说明"
+    v25.Add "sheet_names", v26
+    v25.Add "columns", Array("车型", "版本", "线束图纸号", "图纸日期", "线束型号", "线束型号Jetty码", "看板号4", "看板号3", "看板号2", "看板号1", "材料名称", "图纸号", "客户号", "客户号Jetty码", "规格", "颜色", "下料长度_绞合前", "下料长度_绞合后", "用量", "单位", "端子1", "端子1Jetty码", "雨塞1", "雨塞1Jetty码", "压接类型1", "端子2", "端子2Jetty码", "雨塞2", "雨塞2Jetty码", "压接类型2", "焊点代号", "焊点方向", "处理方式", "处理方式Jetty码", "绝缘方式", "绝缘方式Jetty码", "护套1", "孔位1", "护套2", "孔位2", "送料工序", "lose率", "备注")
     Set v27 = NewDict()
-    v27.Add "mbom", "MBOM"
-    v27.Add "missing", "缺项清单"
-    v27.Add "crimp", "合压待确认"
-    v27.Add "source_gaps", "源数据缺项"
-    v27.Add "material_summary", "物料汇总"
-    v27.Add "trace", "来源追溯"
-    v27.Add "notes", "生成说明"
-    v26.Add "sheet_names", v27
-    v26.Add "columns", Array("车型", "版本", "线束图纸号", "图纸日期", "线束型号", "线束型号Jetty码", "看板号4", "看板号3", "看板号2", "看板号1", "材料名称", "图纸号", "客户号", "客户号Jetty码", "规格", "颜色", "下料长度_绞合前", "下料长度_绞合后", "用量", "单位", "端子1", "端子1Jetty码", "雨塞1", "雨塞1Jetty码", "压接类型1", "端子2", "端子2Jetty码", "雨塞2", "雨塞2Jetty码", "压接类型2", "焊点代号", "焊点方向", "处理方式", "处理方式Jetty码", "绝缘方式", "绝缘方式Jetty码", "护套1", "孔位1", "护套2", "孔位2", "送料工序", "lose率", "备注")
+    v27.Add "车型", 8
+    v27.Add "版本", 7
+    v27.Add "线束图纸号", 16
+    v27.Add "图纸日期", 11
+    v27.Add "线束型号", 12
+    v27.Add "线束型号Jetty码", 18
+    v27.Add "看板号4", 15
+    v27.Add "看板号3", 15
+    v27.Add "看板号2", 15
+    v27.Add "看板号1", 15
+    v27.Add "材料名称", 16
+    v27.Add "图纸号", 11
+    v27.Add "客户号", 20
+    v27.Add "客户号Jetty码", 12
+    v27.Add "规格", 7
+    v27.Add "颜色", 8
+    v27.Add "下料长度_绞合前", 12
+    v27.Add "下料长度_绞合后", 12
+    v27.Add "用量", 6
+    v27.Add "单位", 6
+    v27.Add "端子1", 18
+    v27.Add "端子1Jetty码", 12
+    v27.Add "雨塞1", 14
+    v27.Add "雨塞1Jetty码", 12
+    v27.Add "压接类型1", 9
+    v27.Add "端子2", 18
+    v27.Add "端子2Jetty码", 12
+    v27.Add "雨塞2", 14
+    v27.Add "雨塞2Jetty码", 12
+    v27.Add "压接类型2", 9
+    v27.Add "焊点代号", 20
+    v27.Add "焊点方向", 9
+    v27.Add "处理方式", 18
+    v27.Add "处理方式Jetty码", 12
+    v27.Add "绝缘方式", 20
+    v27.Add "绝缘方式Jetty码", 12
+    v27.Add "护套1", 13
+    v27.Add "孔位1", 7
+    v27.Add "护套2", 13
+    v27.Add "孔位2", 7
+    v27.Add "送料工序", 9
+    v27.Add "lose率", 7
+    v27.Add "备注", 24
+    v25.Add "column_widths", v27
     Set v28 = NewDict()
-    v28.Add "车型", 8
-    v28.Add "版本", 7
-    v28.Add "线束图纸号", 16
-    v28.Add "图纸日期", 11
-    v28.Add "线束型号", 12
-    v28.Add "线束型号Jetty码", 18
-    v28.Add "看板号4", 15
-    v28.Add "看板号3", 15
-    v28.Add "看板号2", 15
-    v28.Add "看板号1", 15
-    v28.Add "材料名称", 16
-    v28.Add "图纸号", 11
-    v28.Add "客户号", 20
-    v28.Add "客户号Jetty码", 12
-    v28.Add "规格", 7
-    v28.Add "颜色", 8
-    v28.Add "下料长度_绞合前", 12
-    v28.Add "下料长度_绞合后", 12
-    v28.Add "用量", 6
-    v28.Add "单位", 6
-    v28.Add "端子1", 18
-    v28.Add "端子1Jetty码", 12
-    v28.Add "雨塞1", 14
-    v28.Add "雨塞1Jetty码", 12
-    v28.Add "压接类型1", 9
-    v28.Add "端子2", 18
-    v28.Add "端子2Jetty码", 12
-    v28.Add "雨塞2", 14
-    v28.Add "雨塞2Jetty码", 12
-    v28.Add "压接类型2", 9
-    v28.Add "焊点代号", 20
-    v28.Add "焊点方向", 9
-    v28.Add "处理方式", 18
-    v28.Add "处理方式Jetty码", 12
-    v28.Add "绝缘方式", 20
-    v28.Add "绝缘方式Jetty码", 12
-    v28.Add "护套1", 13
-    v28.Add "孔位1", 7
-    v28.Add "护套2", 13
-    v28.Add "孔位2", 7
-    v28.Add "送料工序", 9
-    v28.Add "lose率", 7
-    v28.Add "备注", 24
-    v26.Add "column_widths", v28
+    v28.Add "font", "微软雅黑"
+    v28.Add "font_size", 11
+    v28.Add "border_color", "7F7F7F"
+    v28.Add "header_row", 1
     Set v29 = NewDict()
-    v29.Add "font", "微软雅黑"
-    v29.Add "font_size", 11
-    v29.Add "border_color", "7F7F7F"
-    v29.Add "header_row", 1
+    v29.Add "date_column", 4
+    v29.Add "fill", "-"
+    v28.Add "separator_row", v29
     Set v30 = NewDict()
-    v30.Add "date_column", 4
-    v30.Add "fill", "-"
-    v29.Add "separator_row", v30
+    v30.Add "orientation", "landscape"
+    v30.Add "paper_size", "A3"
+    v30.Add "scale", 65
+    v30.Add "title_rows", "1:1"
+    v28.Add "print", v30
+    v25.Add "style", v28
     Set v31 = NewDict()
-    v31.Add "orientation", "landscape"
-    v31.Add "paper_size", "A3"
-    v31.Add "scale", 65
-    v31.Add "title_rows", "1:1"
-    v29.Add "print", v31
-    v26.Add "style", v29
-    Set v32 = NewDict()
-    v32.Add "线束型号", "产品清单（零件号）"
-    v32.Add "线束型号Jetty码", "产品清单 / 物料主数据"
-    v32.Add "看板号4", "导线地址系统（分装完成品看板）"
-    v32.Add "看板号3", "导线地址系统（复杂焊接完成品看板）"
-    v32.Add "看板号2", "导线地址系统（手动压接完成品看板）"
-    v32.Add "看板号1", "导线地址系统（下料完成品看板）"
-    v32.Add "客户号Jetty码", "物料主数据（客户号" & ChrW(&H2194) & "1FL/1ZC/1SW 码）"
-    v32.Add "端子1Jetty码", "物料主数据（端子" & ChrW(&H2194) & "1TM 码）"
-    v32.Add "雨塞1Jetty码", "物料主数据（雨塞" & ChrW(&H2194) & "1WS 码）"
-    v32.Add "端子2Jetty码", "物料主数据（端子" & ChrW(&H2194) & "1TM 码）"
-    v32.Add "雨塞2Jetty码", "物料主数据（雨塞" & ChrW(&H2194) & "1WS 码）"
-    v32.Add "压接类型1", "工艺规则（手动/自动）"
-    v32.Add "压接类型2", "工艺规则（手动/自动）"
-    v32.Add "下料长度_绞合前", "ME 验证（厂内绞合的线）"
-    v32.Add "处理方式", "焊点工艺（中压端子型号/超声波焊接）；压接点端必填"
-    v32.Add "处理方式Jetty码", "物料主数据（中压端子" & ChrW(&H2194) & "1TM 码；超声波焊接留 '-'）"
-    v32.Add "绝缘方式", "焊点工艺（胶带/热缩管型号）；压接点端必填"
-    v32.Add "绝缘方式Jetty码", "物料主数据（胶带/热缩管" & ChrW(&H2194) & "1TP/1ST 码）"
-    v32.Add "送料工序", "工位信息"
-    v32.Add "lose率", "工艺给定（示例 0.002）"
-    v26.Add "missing_reasons", v32
-    v1.Add "mbom_output", v26
+    v31.Add "线束型号", "产品清单（零件号）"
+    v31.Add "线束型号Jetty码", "产品清单 / 物料主数据"
+    v31.Add "看板号4", "导线地址系统（分装完成品看板）"
+    v31.Add "看板号3", "导线地址系统（复杂焊接完成品看板）"
+    v31.Add "看板号2", "导线地址系统（手动压接完成品看板）"
+    v31.Add "看板号1", "导线地址系统（下料完成品看板）"
+    v31.Add "客户号Jetty码", "物料主数据（客户号" & ChrW(&H2194) & "1FL/1ZC/1SW 码）"
+    v31.Add "端子1Jetty码", "物料主数据（端子" & ChrW(&H2194) & "1TM 码）"
+    v31.Add "雨塞1Jetty码", "物料主数据（雨塞" & ChrW(&H2194) & "1WS 码）"
+    v31.Add "端子2Jetty码", "物料主数据（端子" & ChrW(&H2194) & "1TM 码）"
+    v31.Add "雨塞2Jetty码", "物料主数据（雨塞" & ChrW(&H2194) & "1WS 码）"
+    v31.Add "压接类型1", "工艺规则（手动/自动）"
+    v31.Add "压接类型2", "工艺规则（手动/自动）"
+    v31.Add "下料长度_绞合前", "ME 验证（厂内绞合的线）"
+    v31.Add "处理方式", "焊点工艺（中压端子型号/超声波焊接）；压接点端必填"
+    v31.Add "处理方式Jetty码", "物料主数据（中压端子" & ChrW(&H2194) & "1TM 码；超声波焊接留 '-'）"
+    v31.Add "绝缘方式", "焊点工艺（胶带/热缩管型号）；压接点端必填"
+    v31.Add "绝缘方式Jetty码", "物料主数据（胶带/热缩管" & ChrW(&H2194) & "1TP/1ST 码）"
+    v31.Add "送料工序", "工位信息"
+    v31.Add "lose率", "工艺给定（示例 0.002）"
+    v25.Add "missing_reasons", v31
+    v1.Add "mbom_output", v25
     v1.Add "material_categories", Array("双绞压接线", "双绞线", "屏蔽层引线", "屏蔽线", "气囊总成", "天线", "铝线", "搭铁单线", "压接搭铁线", "并头搭铁线", "单线", "压接线")
-    Set v33 = NewDict()
-    v33.Add "enabled", True
-    v33.Add "scope_categories", Array("单线", "压接线")
-    v33.Add "material_categories", Array("搭铁单线", "压接搭铁线", "并头搭铁线")
-    v33.Add "comment", "搭铁编号只认用户上传的点位表；从搭铁点出发补齐相连压接点及其线，直到没有新的，再按配置组拆分。不做 GB 前缀兜底。"
-    v1.Add "ground_grouping", v33
+    Set v32 = NewDict()
+    v32.Add "enabled", True
+    v32.Add "scope_categories", Array("单线", "压接线")
+    v32.Add "material_categories", Array("搭铁单线", "压接搭铁线", "并头搭铁线")
+    v32.Add "comment", "搭铁编号只认用户上传的点位表；从搭铁点出发补齐相连压接点及其线，直到没有新的，再按配置组拆分。不做 GB 前缀兜底。"
+    v1.Add "ground_grouping", v32
     Set CFG_Rules = v1
 End Function
 Private Function CFG_Templates() As Variant

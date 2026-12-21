@@ -83,11 +83,11 @@ def test_read_source(parsed):
 def test_counts(parsed):
     _meta, _variants, _records, rows, stats = parsed
     assert len(rows) == 862          # 大组 × 不同配置集合，按配置组复制
-    assert stats["焊点行数"] == 393
+    assert stats["焊点行数"] == 391
     assert stats["过桥行数"] == 13
-    assert stats["组数"]["压接线"] == 68
+    assert stats["组数"]["压接线"] == 66
     assert stats["组数"]["双绞压接线"] == 17
-    assert stats["总组数"] == 101
+    assert stats["总组数"] == 99
 
 
 def test_weld_config_groups(parsed):
@@ -151,11 +151,52 @@ def test_bridge_groups(parsed):
 
 
 def test_note_weld(parsed):
+    """已停用从备注识别焊点/压接线：无 R/L 孔位的备注含“焊点”仍保持单线。"""
     rows = parsed[3]
-    for code, weld in (("PFR05-1", "BDS101"), ("RD209-1", "BDS813")):
+    for code in ("PFR05-1", "RD209-1"):
         hit = [r for r in rows if r["图纸号"] == code]
-        assert hit and hit[0]["焊点代号"] == weld
-        assert hit[0]["材料名称"] == "压接线"
+        assert hit and hit[0]["焊点代号"] == "-"
+        assert hit[0]["材料名称"] == "单线"
+
+
+def test_note_weld_ignored_keeps_single_wire_and_other_notes():
+    """合成用例：备注含“一对一焊点改为直连回路”等不再误判为压接线，铝线/天线/气囊/屏蔽备注仍保留。"""
+    from wire2mbom.core.models import WireRecord
+    rules_ = loader.load_rules()
+    meta = {"车型": "T", "版本": "A", "图纸号": "88001", "日期": "2026-12-21"}
+    def mk(no, note, l_cav="1", r_cav="2", tw=""):
+        f = {
+            "回路号": no, "左标号": "C1", "左孔位": l_cav, "左端子": "T1", "左防水栓": "",
+            "右标号": "C2", "右孔位": r_cav, "右端子": "T2", "右防水栓": "",
+            "供应商零件号": "P-" + no, "线径": "0.5", "颜色": "R", "净长度": "500",
+            "备注": note, "配置": "ALL", "线种": "FLRY-B", "绞合线": tw,
+        }
+        return WireRecord(fields=f, src_row=int(no[1:]), variants=["V1"], pattern="1",
+                          left_weld=(l_cav in ("R", "L")), right_weld=(r_cav in ("R", "L")))
+    recs = [
+        mk("W101", "一对一焊点改为直连回路"),
+        mk("W102", "1对1焊点改为直连回路"),
+        mk("W103", "BDS101焊点"),
+        mk("W104", "铝线"),
+        mk("W105", "FAKRA天线"),
+        mk("W106", "气囊线"),
+        mk("W107", "屏蔽线", tw="MC10"),
+        mk("W108", "普通压接", l_cav="R"),
+    ]
+    rows, _stats = build_rows(meta, ["V1"], recs, rules_)
+    by_no = {r["图纸号"]: r for r in rows}
+    coder = KanbanCoder(rules_, meta, kanban_starts={"1": "W1TEST0001", "2": "W2TEST0001", "3": "W3TEST0001"})
+    coder.assign(rows)
+    for no in ("W101", "W102", "W103"):
+        assert by_no[no]["材料名称"] == "单线", (no, by_no[no]["材料名称"])
+        assert by_no[no]["焊点代号"] == "-"
+        assert by_no[no]["看板号2"] == "-" and by_no[no]["看板号3"] == "-"
+        assert by_no[no]["备注"] != "-"
+    assert by_no["W104"]["材料名称"] == "铝线"
+    assert by_no["W105"]["材料名称"] == "天线"
+    assert by_no["W106"]["材料名称"] == "气囊总成"
+    assert by_no["W107"]["材料名称"].startswith("屏蔽线")
+    assert by_no["W108"]["材料名称"] == "压接线"
 
 
 # ---------------- 看板号
@@ -225,7 +266,7 @@ def test_export(result, tmp_path):
         else:
             n_data += 1
     assert n_data == 862
-    assert n_sep == 102
+    assert n_sep == 100
     assert ws.freeze_panes == "A2"
     assert ws.page_setup.scale == 65
 
@@ -281,7 +322,7 @@ def test_ground_grouping_with_points():
     rows, stats = build_rows(meta, variants, records, rules_,
                              PointsTable(ground={x: {} for x in ground}))
     assert len(rows) == 863
-    assert stats["总组数"] == 107
+    assert stats["总组数"] == 105
     ground_rows = [r for r in rows if r.get("_ground_group")]
     assert ground_rows
     # 焊点代号只写本行自己的压接点，不能把搭铁编号写进去

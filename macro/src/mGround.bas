@@ -169,10 +169,6 @@ Public Function GR_PressCodes(ByVal rec As Object, ByVal rulesObj As Object, ByV
             End If
         End If
     Next side
-    Dim note As String
-    note = PyStrip(GR_FGet(f, "_note_weld"))
-    If Len(note) = 0 Then note = RL_NoteWeldCode(GR_FGet(f, "备注"), rules)
-    If Len(note) > 0 Then out(UCase$(note)) = True
     Set GR_PressCodes = out
 End Function
 

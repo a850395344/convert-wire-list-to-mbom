@@ -1,5 +1,15 @@
 # 更新日志（版本日志）
 
+## v1.6.10 / 表格宏 v1.0.10 — 2026-12-21
+
+### 停用「从备注识别焊点 / 压接线」（防止直连回路备注误判）
+
+- **修复备注含“焊点”字样导致直连单线被误归为压接线的问题**（`business_rules.json` / `rules.py` / `reader.py` / `transform.py` / `ground.py` / `validate.py` / `export.py` 及对应 VBA 模块 `mConfig.bas` / `mRules.bas` / `mReader.bas` / `mTransform.bas` / `mGround.bas` / `mValidate.bas` / `mExport.bas`）：
+  - 移除 `material_rules` 中的 `{"category": "压接线", "note_contains": "焊点"}` 规则并清空 `weld.note_pattern`；
+  - 压接线与焊点仅认真实端点（孔位 `R`/`L` 或可选点位表），备注原文仍完整保留在 MBOM「备注」列供核对；
+  - **铝线 / 天线 / 气囊总成 / 屏蔽线** 的备注关键词识别保持不变。
+- **回归测试同步**：新增 `test_note_weld_ignored_keeps_single_wire_and_other_notes`；`8320205FJ1` 中 `PFR05-1` / `RD209-1` 不再走备注焊点（焊点行 `393→391`、组数 `101→99`、分隔 `102→100`）。
+
 ## v1.6.9 / 表格宏 v1.0.9 — 2026-12-20
 
 ### 交付形态重大调整（正式停用 .exe，仅保留纯 VBA 表格宏）

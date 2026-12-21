@@ -74,9 +74,7 @@ def validate(meta: dict, records: list[WireRecord], rows: list[dict],
 
     # ---- 输出行级
     for row in rows:
-        # 备注写焊点的线：方向取不到时保留 '-'，不判定为问题（源表如此，工具不改源表）
-        note_weld = "焊点" in str(row.get("备注", "") or "") and str(row.get("备注", "")) != NULL
-        if (not row.get("_ground_group") and not note_weld
+        if (not row.get("_ground_group")
                 and str(row.get("焊点方向", "")).strip() in ("", NULL)
                 and str(row.get("焊点代号", "")) not in ("", NULL)):
             issues.append(_issue("warn", "OUT_焊点方向", "焊点方向为空", row.get("_src"), "焊点方向"))

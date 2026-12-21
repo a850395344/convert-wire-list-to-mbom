@@ -769,11 +769,6 @@ class WireListReader:
                 right_weld=has_right,
             )
             fields["_cfg"] = _cell_text(row[config_col]) if (config_col is not None and config_col < len(row)) else ""
-            # 焊点只写在备注里
-            if not (has_left or has_right):
-                code = note_weld_code(fields.get("备注", ""), self.rules)
-                if code:
-                    fields["_note_weld"] = code
             records.append(rec)
         if not records:
             raise ReaderError("线表里没有解析到任何数据行（检查 header_row / data_start_row）")

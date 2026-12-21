@@ -110,14 +110,12 @@ Public Function VD_Validate(ByVal meta As Object, ByVal records As Collection, B
 
     ' ---- 输出行级
     For Each row In rows
-        remRaw = VD_OrText(VD_Get(row, "备注", ""))
-        noteWeld = (InStr(1, remRaw, "焊点", vbBinaryCompare) > 0) And (remRaw <> "-")
         hasGround = False
         If row.Exists("_ground_group") Then hasGround = Truthy(row("_ground_group"))
         dirRaw = VD_PlainStr(VD_Get(row, "焊点方向", ""))
         codeRaw = VD_PlainStr(VD_Get(row, "焊点代号", ""))
 
-        If (Not hasGround) And (Not noteWeld) Then
+        If Not hasGround Then
             If VD_IsEmptyOrDash(PyStrip(dirRaw)) And codeRaw <> "" And codeRaw <> "-" Then
                 issues.Add VD_MakeIssue("warn", "OUT_焊点方向", "焊点方向为空", VD_Get(row, "_src", Empty), "焊点方向")
             End If

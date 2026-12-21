@@ -262,10 +262,6 @@ Public Function RD_Read(ByVal srcPath As String, Optional ByVal templateId As St
         rec("right_weld") = hasRight
         If configCol > 0 Then cfgVal = gGrid(r0, configCol - 1) Else cfgVal = ""
         fields("_cfg") = cfgVal
-        If Not (hasLeft Or hasRight) Then
-            If fields.Exists("备注") Then code = RL_NoteWeldCode(CStr(fields("备注")), gRules) Else code = ""
-            If Len(code) > 0 Then fields("_note_weld") = code
-        End If
         recs.Add rec
 NextRow:
     Next r0

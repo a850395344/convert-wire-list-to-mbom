@@ -50,18 +50,7 @@ def weld_of(rec: WireRecord, rules: dict, points=None) -> tuple[str, str]:
         dirs.append(str(rec.get("右孔位", "")).strip().upper())
     if codes:
         return sep.join(codes), sep.join(dirs)
-    code = rec.fields.get("_note_weld") or note_weld_code(rec.get("备注"), rules)
-    if code:
-        info = (points.weld.get(code.upper()) if points else None) or {}
-        d = str(info.get("dir") or "").strip().upper()
-        if d:
-            return code, d
-        # 孔位里若给了 R/L 就取；源表没给就保留 '-'，不臆造
-        sides = [str(rec.fields.get(k, "") or "").strip().upper()
-                 for k in ("左孔位", "右孔位")]
-        dirs = [s for s in sides if s in ("R", "L")]
-        return code, ("&".join(dirs) if dirs else NULL)
-    # 点位表能识别压接点：左/右标号本身是压接点时，按压接处理
+    # 点位表能识别压接点：左/右标号本身是压接点时，按压接处理（不参考备注）
     if points is not None:
         for field_name in ("左标号", "右标号"):
             lab = str(rec.fields.get(field_name, "") or "").strip().upper()
