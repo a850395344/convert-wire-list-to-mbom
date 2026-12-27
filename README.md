@@ -12,6 +12,7 @@
 - **GitHub 仓库（主仓）**：<https://github.com/a850395344/convert-wire-list-to-mbom>
 - **定版看板规则文档**：[docs/看板号分配规则.md](docs/看板号分配规则.md)
 - **完整版本更新日志**：[CHANGELOG.md](CHANGELOG.md)（工作簿内附静态 `版本日志` 页签）
+- **在线更新清单**：[macro/latest.json](macro/latest.json)（Gitee 首选 / GitHub 兜底，手动点击「检查更新」触发）
 
 ---
 
@@ -46,6 +47,15 @@
   - 操作台首页填写完整 `W1`/`W2`/`W3` 初始看板，按最终 MBOM 表序十进制字符串进位顺延（任意位数流水不溢出、保前导零）；
   - **过桥拓扑智能分 W2（防双端预压死锁）**：2 焊点相桥取线多侧 SP（同数取行序靠先侧）连同过桥线给 `W2`，另一侧留 `-`；≥3 焊点星形/链式自动识别枢纽 SP（度 `>=2`）留 `-`，各外端叶 SP 连过桥线各自给 `W2`，整组共用一个 `W3`；
   - 详细规则矩阵见 [**《看板号分配规则（定版）》**](docs/看板号分配规则.md)。
+- **T09-Y 规则对齐与 EBOM 辅料独立行（v1.1.0 起）**：
+  - 仅「1 压接点 + 搭铁点」去掉 `W3`（开线/压接直接带搭铁无需二次作业）；
+  - 导出现显 `材料名称` 映射（普通电线→`电线`、`TW` 保留 `TWxxx`，内部排序与分隔行保持规范名不变）；
+  - 从 EBOM 自动插入实际用到的 `端子` / `收缩管` / `胶带` 辅料独立行，气囊总成与常规 `TW` 的 `下料长度_绞合前` 写 `需要ME验证后填写`，气囊/天线/总成不开线备注追加 `总成，不开线`；
+  - 配置标记统一识别大写 `X`、小写 `x`、数字 `1` 与文本 `"1"`。
+- **矩阵MBOM转PLMMBOM（v1.1.1 ~ v1.1.3，原「按配置展开提取」）**：
+  - 仅在手动点击操作台按钮时触发；支持 `F` 列半截 Jetty 前缀自动拼接、排除 `AR+` 非配置辅助列、跳过分隔/空行、漏标辅料告警、【提取对账】报告及可选「一配置一工作表」拆分；
+  - 未生成前默认展示带标准 43 列表头的 `MBOM` 工作表（生成时自动替换为 `<项目名>MBOM待核对`，也可直接粘贴矩阵 MBOM 后执行提取）。
+- **双源在线检查更新（v1.1.2+）**：操作台「05 作者主页与开源信息」右上角手动点击 **检查更新**（Gitee raw 首选 → GitHub raw 兜底），旁路下载新版 `.xlsm` 并校验字节数与 `PK` 文件头，失败时自动打开 Release 页。
 - **7 页专业核对输出**：`<项目名>MBOM待核对` + `缺项清单` + `合压待确认` + `源数据缺项` + `物料汇总`（物理源行 `_src` 去重计数）+ `来源追溯` + `生成说明`，并保留 `版本日志`。
 
 ---
@@ -54,7 +64,7 @@
 
 ### 方式 A：直接下载成品 `.xlsm`（推荐现场与工艺使用）
 
-1. 前往 **[作者主页下载页](https://dream.learnpro.com.cn/project-mbom)** 或 **[GitHub](https://github.com/a850395344/convert-wire-list-to-mbom/releases) / [Gitee Releases](https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases)** 下载最新版 `线表转MBOM_表格宏_v1.0.9.xlsm`。
+1. 前往 **[作者主页下载页](https://dream.learnpro.com.cn/project-mbom)** 或 **[GitHub](https://github.com/a850395344/convert-wire-list-to-mbom/releases) / [Gitee Releases](https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases)** 下载最新版 `wire2mbom_macro_v1.1.3.xlsm`。
 2. 用 **Microsoft Excel** 或 **WPS 表格** 打开（如提示启用宏，请选择启用）。
 3. 在「操作台」：
    - 点击 **选择线表…** 导入回路表（或将内容粘贴至 `粘贴线表`）；
@@ -71,7 +81,7 @@ pip install -r requirements.txt
 python -X utf8 macro\tools\build_release.py
 ```
 
-脚本会自动将 `config/*.json` 同步生成为 `macro/src/mConfig.bas`，绘制深藏青商务风格底表与「版本日志」，注入全部 VBA 模块与 8 个 Shape 按钮，最终输出 `macro/dist/wire2mbom_macro_v1.0.9.xlsm`。
+脚本会自动将 `config/*.json` 与版本号同步生成为 `macro/src/mConfig.bas`，绘制深藏青商务风格底表、预置 `MBOM` 43 列表头与「版本日志」，注入全部 17 个 VBA 模块与 10 个 Shape 按钮，最终输出 `macro/dist/wire2mbom_macro_v1.1.3.xlsm`。
 
 ---
 
@@ -80,8 +90,9 @@ python -X utf8 macro\tools\build_release.py
 ```text
 wire2mbom/
 ├── macro/                          # ★ 唯一正式交付主线：纯 VBA 表格宏源码与构建链
-│   ├── src/                        # 15 个 .bas 模块 + ThisWorkbook 启动脚本
+│   ├── src/                        # 17 个 .bas 模块 + ThisWorkbook 启动脚本
 │   ├── tools/                      # gen_config_vba / build_console_base / inject_vba / build_release
+│   ├── latest.json                 # Gitee / GitHub 双源在线更新清单
 │   └── README.md                   # 宏源码模块说明与操作台单元格契约
 ├── config/                         # 业务规则（business_rules.json）与线表识别模板 JSON
 ├── docs/
@@ -89,7 +100,7 @@ wire2mbom/
 │   ├── screens/                    # 表格宏实机界面截图
 │   └── demo/                       # 脱敏回归样例与 demo 说明
 ├── src/wire2mbom/core/             # 与宏 100% 逻辑对称的 Python 无头校验核心（非 .exe）
-├── tests/                          # pytest（36 项）双端算法回归测试
+├── tests/                          # pytest（40 项）双端算法回归测试
 ├── run_cli.py / run_tests.py       # 无界面核对 CLI 与冒烟测试（23 项）
 ├── CHANGELOG.md                    # 版本更新日志（构建时自动渲染为工作簿 版本日志 页）
 └── LICENSE / COPYING / NOTICE      # GNU GPL-3.0-only 开源许可全文
@@ -100,7 +111,7 @@ wire2mbom/
 ## 五、回归验证（开发者 / 规则修改后必跑）
 
 ```powershell
-python -m pytest tests -v    # 36 项核心与过桥拓扑单测
+python -m pytest tests -v    # 40 项核心与过桥/辅料/更新清单单测
 python run_tests.py          # 23 项端到端基线核对（通过 23 / 失败 0）
 ```
 
