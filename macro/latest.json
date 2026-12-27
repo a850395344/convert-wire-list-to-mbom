@@ -1,10 +1,10 @@
 {
-  "macro_version": "1.1.3",
-  "core_version": "1.7.3",
+  "macro_version": "1.1.4",
+  "core_version": "1.7.4",
   "release_date": "2026-12-28",
-  "summary": "1) 修复操作台「粘贴线表并生成」等按钮与文字/边线重叠；2) 「按配置展开提取」正式更名为「矩阵MBOM转PLMMBOM」；3) 未生成前默认展示带标准 43 列表头的「MBOM」工作表；4) 支持 Gitee/GitHub 双源在线检查更新与旁路下载（PK 校验）。",
-  "download_gitee": "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases/download/v1.7.3/wire2mbom_macro_v1.1.3.xlsm",
-  "download_github": "https://github.com/a850395344/convert-wire-list-to-mbom/releases/download/v1.7.3/wire2mbom_macro_v1.1.3.xlsm",
+  "summary": "1) 修复「粘贴线表并生成」失败后临时文件被提前删除导致无法直接重按「生成 MBOM」的问题（改为保留至下次粘贴或「清除已选」）；2) 同步刷新仓库操作台实机截图。",
+  "download_gitee": "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases/download/v1.7.4/wire2mbom_macro_v1.1.4.xlsm",
+  "download_github": "https://github.com/a850395344/convert-wire-list-to-mbom/releases/download/v1.7.4/wire2mbom_macro_v1.1.4.xlsm",
   "release_page_gitee": "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases",
   "release_page_github": "https://github.com/a850395344/convert-wire-list-to-mbom/releases",
   "min_bytes": 200000

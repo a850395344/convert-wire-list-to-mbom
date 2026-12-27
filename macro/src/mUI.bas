@@ -24,6 +24,8 @@ Private mCacheEbomRes As Object
 Private mCachePointsPath As String
 Private mCachePointsStamp As String
 Private mCachePointsRes As Object
+Private mPasteWireTemp As String
+Private mPasteEbomTemp As String
 
 Private Const UI_C_CANVAS As String = "F4F6F9"
 Private Const UI_C_WHITE As String = "FFFFFF"
@@ -590,7 +592,7 @@ Private Function UI_PasteSheetToTemp(ByVal sheetName As String, ByVal prefix As 
     End If
     outDataRows = lastR - startRow
 
-    tempPath = Environ$("TEMP") & "\" & prefix & "_" & Format$(Now, "yyyymmdd_hhnnss") & ".xlsx"
+    tempPath = Environ$("TEMP") & "\" & prefix & "_" & Format$(Now, "yyyymmdd_hhnnss") & "_" & CStr(CLng(Timer * 100)) & ".xlsx"
     Set wbTemp = Application.Workbooks.Add
     Set wsTemp = wbTemp.Worksheets(1)
     Set pasteRng = srcWs.Range(srcWs.Cells(startRow, 1), srcWs.Cells(lastR, lastC))
@@ -623,6 +625,12 @@ Public Sub W2M_PasteWirelist()
         Exit Sub
     End If
 
+    If Len(mPasteWireTemp) > 0 And StrComp(mPasteWireTemp, tempPath, vbTextCompare) <> 0 Then
+        On Error Resume Next
+        Kill mPasteWireTemp
+        On Error GoTo ErrHandler
+    End If
+    mPasteWireTemp = tempPath
     UI_InvalidateCache 1
     UI_SetValue ws, "AA1", tempPath
     UI_SetValue ws, "AA5", ""
@@ -640,14 +648,10 @@ Public Sub W2M_PasteWirelist()
 
     If Left$(genRes, 3) = "OK:" Then
         UI_InfoGood "C10", "已从「粘贴线表」生成  ·  共读取 " & CStr(nRows) & " 行"
-        UI_InfoGood "C25", "已生成  ·  本次读取 " & CStr(nRows) & " 行"
+        UI_InfoGood "C25", "已生成  ·  本次读取 " & CStr(nRows) & " 行（可改参数后直接再点「生成 MBOM」）"
     Else
-        UI_InfoBad "C25", "粘贴线表生成失败  ·  请核对下方摘要提示"
+        UI_InfoBad "C25", "生成未完成  ·  临时线表已保留，补填看板/修正后可直接点「生成 MBOM」"
     End If
-
-    On Error Resume Next
-    Kill tempPath
-    On Error GoTo ErrHandler
     Exit Sub
 
 ErrHandler:
@@ -683,6 +687,12 @@ Public Sub W2M_PasteEbom()
         Exit Sub
     End If
 
+    If Len(mPasteEbomTemp) > 0 And StrComp(mPasteEbomTemp, tempPath, vbTextCompare) <> 0 Then
+        On Error Resume Next
+        Kill mPasteEbomTemp
+        On Error GoTo ErrHandler
+    End If
+    mPasteEbomTemp = tempPath
     UI_SetValue ws, "AA2", tempPath
     UI_SetValue ws, "AA6", NzText(maps("sheetName"))
     mCacheEbomPath = tempPath
@@ -713,6 +723,10 @@ Public Sub W2M_ClearSelections()
     On Error Resume Next
     Application.StatusBar = False
     Set ws = UI_Sheet()
+    If Len(mPasteWireTemp) > 0 Then Kill mPasteWireTemp
+    mPasteWireTemp = ""
+    If Len(mPasteEbomTemp) > 0 Then Kill mPasteEbomTemp
+    mPasteEbomTemp = ""
     UI_InvalidateCache 1
     UI_InvalidateCache 2
     UI_InvalidateCache 3

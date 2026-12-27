@@ -1,4 +1,4 @@
-# wire2mbom · 纯 VBA 表格宏源码说明（v1.1.3）
+# wire2mbom · 纯 VBA 表格宏源码说明（v1.1.4）
 
 > **重要声明（2026-12-20）**：自 `v1.0.9 / v1.6.9` 起，**已停止维护并移除 Windows `.exe` 桌面版**，项目现**仅保留与维护本纯 VBA 表格宏版本（`.xlsm`）**，原生兼容 WPS 表格与 Microsoft Excel，运行时不依赖 Python、exe、外部 JSON 或联网。
 
@@ -29,7 +29,7 @@
 | `tools/gen_config_vba.py` | JSON → `mConfig.bas`；非 GBK 字符使用 `ChrW` 保持 Unicode |
 | `tools/build_console_base.py` | 使用 openpyxl 绘制商务深藏青 `#1E3A5F` 操作台、粘贴线表/粘贴EBOM 双示例区、默认可见 43 列表头 `MBOM` 表及静态「版本日志」页签 |
 | `tools/inject_vba.ps1` / `add_console_shapes.ps1` | 经 Excel/WPS COM 注入 UTF-8 VBA 模块并添加 10 个原生 Shape 按钮绑定宏 |
-| `tools/build_release.py` | 一键全自动构建 `macro/dist/wire2mbom_macro_v1.1.3.xlsm` |
+| `tools/build_release.py` | 一键全自动构建 `macro/dist/wire2mbom_macro_v1.1.4.xlsm` |
 | `tools/run_generate.ps1` / `run_named.ps1` | 自动化回归验收购用：通过 COM 调用 `W2M_TestGenerate` 或任意命名宏 |
 
 ## 操作台契约
@@ -63,4 +63,4 @@
 python -X utf8 macro\tools\build_release.py
 ```
 
-构建完成后产出 `macro/dist/wire2mbom_macro_v1.1.3.xlsm`。
+构建完成后产出 `macro/dist/wire2mbom_macro_v1.1.4.xlsm`。
