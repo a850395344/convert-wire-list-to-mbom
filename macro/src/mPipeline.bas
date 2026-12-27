@@ -1,7 +1,8 @@
 Option Explicit
 
-' Pipeline: read -> build -> optional EBOM -> crimp -> kanban -> aggregate -> validate -> result
-' Pure VBA counterpart of wire2mbom/core/pipeline.py
+' wire2mbom · 主转换流水线（对应 Python core/pipeline.py，逻辑 100% 对称）
+' 执行顺序：读取线表 -> 可选点位表/EBOM -> 构建分组与排序 -> EBOM 补端子与工艺 -> 合压识别 -> 看板号分配
+'          -> 纯导线物料汇总/源数据缺项/校验/追溯 -> 可选插入 EBOM 辅料独立行（端子/收缩管/胶带）-> 返回结果字典。
 
 Public Function PL_NewIssue(ByVal level As String, ByVal code As String, ByVal message As String, Optional ByVal srcRow As Variant, Optional ByVal field As String = "") As Object
     Dim d As Object
@@ -171,6 +172,14 @@ Public Function PL_Run(ByVal srcPath As String, Optional ByVal ebomPath As Strin
     Set trace = VD_Trace(rows)
     W2M_Trace "PL_Run: VD_Trace returned"
     Set res("trace") = trace
+
+    If Not ebom Is Nothing Then
+        Dim auxCnt As Long
+        stage = "EB_InsertAuxRows"
+        Set rows = EB_InsertAuxRows(rows, rules, ebom, points, auxCnt)
+        Set res("rows") = rows
+        stats.Add "aux_rows", auxCnt
+    End If
 
     res("ok") = True
     res("elapsedMs") = CLng((Timer - t0) * 1000)

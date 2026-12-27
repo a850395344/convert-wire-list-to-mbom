@@ -1,4 +1,4 @@
-Option Explicit
+﻿Option Explicit
 
 ' wire2mbom 表格宏 · EBOM 补全
 ' 纯 VBA 移植 core/ebom.py：
@@ -31,22 +31,22 @@ Private Function EB_Strip(ByVal s As String) As String
     a = 1
     b = Len(s)
     Do While a <= b
-        code = AscW(Mid$(s, a, 1))
+        code = AscW(mid$(s, a, 1))
         If code < 0 Then code = code + 65536
         If EB_IsSpaceCode(code) Then a = a + 1 Else Exit Do
     Loop
     Do While b >= a
-        code = AscW(Mid$(s, b, 1))
+        code = AscW(mid$(s, b, 1))
         If code < 0 Then code = code + 65536
         If EB_IsSpaceCode(code) Then b = b - 1 Else Exit Do
     Loop
-    If b >= a Then EB_Strip = Mid$(s, a, b - a + 1)
+    If b >= a Then EB_Strip = mid$(s, a, b - a + 1)
 End Function
 
 ' 安全的单元格值转文本（与 mUtil.CellText 约定同口径，不依赖 mUtil）。
 Private Function EB_SafeText(ByVal v As Variant) As String
     Dim t As Long, d As Double, s As String
-    If IsError(v) Then Exit Function
+    If isError(v) Then Exit Function
     If IsEmpty(v) Or IsNull(v) Then Exit Function
     If IsArray(v) Then Exit Function
     If IsObject(v) Then Exit Function
@@ -56,14 +56,14 @@ Private Function EB_SafeText(ByVal v As Variant) As String
         Exit Function
     End If
     If t = vbDate Then
-        EB_SafeText = CStr(Year(v)) & "-" & Right$("0" & CStr(Month(v)), 2) & "-" & Right$("0" & CStr(Day(v)), 2)
+        EB_SafeText = CStr(Year(v)) & "-" & right$("0" & CStr(Month(v)), 2) & "-" & right$("0" & CStr(Day(v)), 2)
         Exit Function
     End If
     If t = vbDouble Or t = vbSingle Or t = vbCurrency Or t = vbDecimal Then
         d = CDbl(v)
         If d = Fix(d) And Abs(d) < 1E+15 Then
             s = CStr(d)
-            If InStr(1, s, ".", vbBinaryCompare) > 0 Then s = Left$(s, InStr(1, s, ".", vbBinaryCompare) - 1)
+            If InStr(1, s, ".", vbBinaryCompare) > 0 Then s = left$(s, InStr(1, s, ".", vbBinaryCompare) - 1)
             EB_SafeText = s
         Else
             EB_SafeText = CStr(d)
@@ -149,9 +149,9 @@ Private Function EB_PairCode(ByVal key As String) As String
     Dim p As Long, n As Long
     p = InStr(1, key, ":", vbBinaryCompare)
     If p < 2 Then Exit Function
-    n = CLng(Val(Mid$(key, 1, p - 1)))
+    n = CLng(val(mid$(key, 1, p - 1)))
     If n < 0 Then Exit Function
-    EB_PairCode = Mid$(key, p + 1 + n)
+    EB_PairCode = mid$(key, p + 1 + n)
 End Function
 
 ' 取 maps 里的子字典（缺失返回 Nothing）。
@@ -228,7 +228,7 @@ Private Function EB_IsPointEnd(ByVal row As Object, ByVal side As String, ByVal 
     End If
     point = EB_NormVal(EB_ValOf(row, "护套" & side))
     If Len(point) > 0 Then
-        If Left$(point, 2) = "GB" Or Left$(point, 3) = "BDS" Then EB_IsPointEnd = True
+        If left$(point, 2) = "GB" Or left$(point, 3) = "BDS" Then EB_IsPointEnd = True
     End If
 End Function
 
@@ -237,7 +237,7 @@ End Function
 Private Function EB_IsPressPoint(ByVal row As Object, ByVal side As String, Optional ByVal dirs As Object = Nothing) As Boolean
     Dim point As String, d As Object
     point = EB_NormVal(EB_ValOf(row, "护套" & side))
-    If Len(point) = 0 Or point = EB_NULL Or Left$(point, 2) = "GB" Then Exit Function
+    If Len(point) = 0 Or point = EB_NULL Or left$(point, 2) = "GB" Then Exit Function
     If dirs Is Nothing Then
         Set d = EB_DirectionSet(Nothing)
     Else
@@ -250,7 +250,7 @@ End Function
 Private Function EB_IsPressPointCode(ByVal pt As String) As Boolean
     Dim p As String
     p = EB_NormVal(pt)
-    If Len(p) = 0 Or p = EB_NULL Or Left$(p, 2) = "GB" Then Exit Function
+    If Len(p) = 0 Or p = EB_NULL Or left$(p, 2) = "GB" Then Exit Function
     EB_IsPressPointCode = True
 End Function
 
@@ -309,7 +309,7 @@ Private Function EB_BridgeWeldPoints(ByVal row As Object, ByVal sep As String) A
                 p = EB_NormVal(parts(i))
                 If Len(p) > 0 Then out.Add p
             Next i
-            If out.Count > 1 Then
+            If out.count > 1 Then
                 Set EB_BridgeWeldPoints = out
                 Exit Function
             End If
@@ -326,7 +326,7 @@ End Function
 ' 过桥线焊点里是否有任何非搭铁的压接点（BDS/SP/SC/SPAU…均可）。
 Private Function EB_AnyPressPoint(ByVal pts As Collection) As Boolean
     Dim i As Long, p As String
-    For i = 1 To pts.Count
+    For i = 1 To pts.count
         p = CStr(pts(i))
         If EB_IsPressPointCode(p) Then
             EB_AnyPressPoint = True
@@ -345,7 +345,7 @@ Private Function EB_UniqueTerminal(ByVal maps As Object, ByVal term As String) A
     If pairMap Is Nothing Then Exit Function
     want = EB_NormVal(term)
     Set uniq = NewDict()
-    For Each k In pairMap.Keys
+    For Each k In pairMap.keys
         If EB_PairCode(CStr(k)) = want Then
             If IsObject(pairMap(k)) Then
                 If TypeName(pairMap(k)) = "Dictionary" Then
@@ -359,13 +359,13 @@ Private Function EB_UniqueTerminal(ByVal maps As Object, ByVal term As String) A
                     sig = CStr(Len(a)) & ":" & a & b
                     If Not uniq.Exists(sig) Then
                         uniq.Add sig, True
-                        If uniq.Count > 1 Then Exit Function
+                        If uniq.count > 1 Then Exit Function
                     End If
                 End If
             End If
         End If
     Next k
-    If hasFirst And uniq.Count = 1 Then Set EB_UniqueTerminal = firstRec
+    If hasFirst And uniq.count = 1 Then Set EB_UniqueTerminal = firstRec
 End Function
 
 Private Function EB_Cancelled(ByVal src As String) As Object
@@ -382,16 +382,16 @@ Private Function EB_IsAsciiDigits(ByVal s As String) As Boolean
     Dim i As Long, ch As Integer
     If Len(s) = 0 Then Exit Function
     For i = 1 To Len(s)
-        ch = AscW(Mid$(s, i, 1))
+        ch = AscW(mid$(s, i, 1))
         If ch < 48 Or ch > 57 Then Exit Function
     Next i
     EB_IsAsciiDigits = True
 End Function
 
-' 检测单元格值是否为 A 型配置矩阵的选用信号（X / √ / ✓ / Y / 是 / ● / 正数字）。
+' 检测单元格值是否为 A 型配置矩阵的选用信号（X / √ / ? / Y / 是 / ● / 正数字）。
 Private Function EB_SignalValue(ByVal v As Variant) As Boolean
     Dim t As Long, s As String
-    If IsError(v) Or IsEmpty(v) Or IsNull(v) Or IsArray(v) Or IsObject(v) Then Exit Function
+    If isError(v) Or IsEmpty(v) Or IsNull(v) Or IsArray(v) Or IsObject(v) Then Exit Function
     t = VarType(v)
     If t = vbBoolean Then Exit Function
     If t = vbDouble Or t = vbSingle Or t = vbCurrency Or t = vbDecimal _
@@ -400,7 +400,7 @@ Private Function EB_SignalValue(ByVal v As Variant) As Boolean
         Exit Function
     End If
     s = UCase$(EB_SafeText(v))
-    If s = "X" Or s = ChrW(&H221A) Or s = ChrW(&H2713) Or s = "Y" Or s = "是" Or s = ChrW(&H25CF) Then
+    If s = "X" Or s = "1" Or s = ChrW(&H221A) Or s = ChrW(&H2713) Or s = "Y" Or s = "是" Or s = ChrW(&H25CF) Then
         EB_SignalValue = True
     End If
 End Function
@@ -440,7 +440,7 @@ Private Function EB_PromptSheet(ByVal wb As Object, ByVal fileName As String, By
     Dim names() As String, nm As String, nmU As String
     Dim msg As String, ans As String, idx As Long, oldScr As Boolean
     cancelled = False
-    nSheets = CLng(wb.Worksheets.Count)
+    nSheets = CLng(wb.Worksheets.count)
     ReDim names(0 To nSheets - 1)
     recIdx = 0
     For i = 0 To nSheets - 1
@@ -477,7 +477,7 @@ Private Function EB_PromptSheet(ByVal wb As Object, ByVal fileName As String, By
             Exit Function
         End If
         If EB_IsAsciiDigits(ans) Then
-            idx = CLng(Val(ans))
+            idx = CLng(val(ans))
             If idx >= 1 And idx <= nSheets Then
                 Application.ScreenUpdating = oldScr
                 EB_PromptSheet = idx
@@ -508,7 +508,7 @@ Public Function EB_Load(ByVal pathText As String, Optional ByVal sheetNameArg As
     Dim hdrVals As Variant, vals As Variant
     Dim header() As String, t() As String
     Dim headerFound As Boolean, hasPart As Boolean, hasDraw As Boolean
-    Dim s As String, nonempty As Boolean
+    Dim s As String, nonEmpty As Boolean
     Dim c_part As Long, c_draw As Long, c_jetty As Long, c_spn As Long, c_supplier As Long
     Dim c_cust As Long, c_spec As Long, c_cfg As Long
     Dim terminal_by_point As Object, terminal_by_pair As Object, seal_by_pair As Object, process_by_point As Object
@@ -559,7 +559,7 @@ Public Function EB_Load(ByVal pathText As String, Optional ByVal sheetNameArg As
         Next matchedWs
     End If
     If ws Is Nothing Then
-        If allowPrompt And CLng(wb.Worksheets.Count) > 1 Then
+        If allowPrompt And CLng(wb.Worksheets.count) > 1 Then
             wsIdx = EB_PromptSheet(wb, fileName, cancelled)
             If cancelled Or wsIdx < 1 Then
                 Set res = EB_Cancelled(pathText)
@@ -575,12 +575,12 @@ Public Function EB_Load(ByVal pathText As String, Optional ByVal sheetNameArg As
     lastRow = 15
     lastCol = 23
     On Error Resume Next
-    lastRow = CLng(ws.UsedRange.Row) + CLng(ws.UsedRange.Rows.Count) - 1
+    lastRow = CLng(ws.UsedRange.row) + CLng(ws.UsedRange.rows.count) - 1
     If Err.Number <> 0 Then
         Err.Clear
         lastRow = 15
     End If
-    lastCol = CLng(ws.UsedRange.Column) + CLng(ws.UsedRange.Columns.Count) - 1
+    lastCol = CLng(ws.UsedRange.Column) + CLng(ws.UsedRange.Columns.count) - 1
     If Err.Number <> 0 Then
         Err.Clear
         lastCol = 23
@@ -594,7 +594,7 @@ Public Function EB_Load(ByVal pathText As String, Optional ByVal sheetNameArg As
     If hdrRows > 15 Then hdrRows = 15
     ReDim header(1 To lastCol)
     ReDim t(1 To lastCol)
-    hdrVals = ws.Range(ws.Cells(1, 1), ws.Cells(hdrRows, lastCol)).Value
+    hdrVals = ws.Range(ws.cells(1, 1), ws.cells(hdrRows, lastCol)).value
     headerFound = False
     hdrRowIdx = 0
     For r = 1 To hdrRows
@@ -677,14 +677,14 @@ Public Function EB_Load(ByVal pathText As String, Optional ByVal sheetNameArg As
 
     fmtA = False
     If lastRow > hdrRowIdx Then
-        vals = ws.Range(ws.Cells(1, 1), ws.Cells(lastRow, lastCol)).Value
+        vals = ws.Range(ws.cells(1, 1), ws.cells(lastRow, lastCol)).value
         For r = hdrRowIdx + 1 To UBound(vals, 1)
-            nonempty = False
+            nonEmpty = False
             For c = 1 To lastCol
                 t(c) = EB_SafeText(vals(r, c))
-                If Len(t(c)) > 0 Then nonempty = True
+                If Len(t(c)) > 0 Then nonEmpty = True
             Next c
-            If Not nonempty Then GoTo NextRow
+            If Not nonEmpty Then GoTo NextRow
 
             If Not fmtA And c_cfg >= 1 And lastCol > c_cfg Then
                 For c = c_cfg + 1 To lastCol
@@ -865,8 +865,8 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
     Set wire_by_spn = EB_MapPart(maps, "wire_by_spn")
     Set wire_by_mc = EB_MapPart(maps, "wire_by_mc")
 
-    If Not wire_by_circuit Is Nothing Then hasWireCirc = (wire_by_circuit.Count > 0)
-    If Not wire_by_spn Is Nothing Then hasWireSpn = (wire_by_spn.Count > 0)
+    If Not wire_by_circuit Is Nothing Then hasWireCirc = (wire_by_circuit.count > 0)
+    If Not wire_by_spn Is Nothing Then hasWireSpn = (wire_by_spn.count > 0)
 
     For Each row In rows
         ' ---- 导线客户号与客户号Jetty码（回路号 -> 客户号 -> 屏蔽MC）
@@ -982,11 +982,11 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
 
         ' ---- 多焊点过桥线：按焊点顺序逐项拼接（同值也不得去重，缺失侧保留 "-" 占位）
         Set bridgePts = EB_BridgeWeldPoints(row, sep)
-        If bridgePts.Count > 0 Then
+        If bridgePts.count > 0 Then
             anyItem = False
             joinedSpn = ""
             joinedJetty = ""
-            For i = 1 To bridgePts.Count
+            For i = 1 To bridgePts.count
                 pt = CStr(bridgePts(i))
                 Set t = Nothing
                 If EB_IsPressPointCode(pt) And Not terminal_by_point Is Nothing Then
@@ -1018,7 +1018,7 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
             anyItem = False
             joinedSpn = ""
             joinedJetty = ""
-            For i = 1 To bridgePts.Count
+            For i = 1 To bridgePts.count
                 pt = CStr(bridgePts(i))
                 Set p = Nothing
                 If Not process_by_point Is Nothing Then
@@ -1082,7 +1082,7 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
         ' 处理方式：全部非搭铁压接点（R/L 或 BDS 等），按 side 1、2 顺序取首个可用点端端子；GB 搭铁除外
         pressFound = False
         Set t = Nothing
-        For i = 1 To pointTermItems.Count
+        For i = 1 To pointTermItems.count
             If EB_IsPressPoint(row, CStr(pointTermSides(i)), dirs) Then
                 Set t = pointTermItems(i)
                 pressFound = True
@@ -1098,9 +1098,9 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
         End If
 
         ' 绝缘方式：胶带/收缩管；多工艺时收缩管优先并记工艺冲突
-        If pointProcItems.Count > 0 Then
+        If pointProcItems.count > 0 Then
             chosenIdx = 1
-            For i = 1 To pointProcItems.Count
+            For i = 1 To pointProcItems.count
                 If EB_TextOf(pointProcItems(i), "kind") = "shrink" Then
                     chosenIdx = i
                     Exit For
@@ -1113,15 +1113,15 @@ Public Function EB_EnrichRows(ByVal rows As Collection, ByVal rulesObj As Object
             stats("绝缘方式已填") = CLng(stats("绝缘方式已填")) + 1
 
             Set kindSet = NewDict()
-            For i = 1 To pointProcItems.Count
+            For i = 1 To pointProcItems.count
                 kind = EB_TextOf(pointProcItems(i), "kind")
                 If Not kindSet.Exists(kind) Then kindSet.Add kind, True
             Next i
-            If kindSet.Count > 1 Then
-                kinds = SortStringArray(kindSet.Keys)
+            If kindSet.count > 1 Then
+                kinds = SortStringArray(kindSet.keys)
                 kindsTxt = ArrJoin(kinds, "、")
                 ptsTxt = ""
-                For i = 1 To pointProcPoints.Count
+                For i = 1 To pointProcPoints.count
                     If i > 1 Then ptsTxt = ptsTxt & "、"
                     ptsTxt = ptsTxt & CStr(pointProcPoints(i))
                 Next i
@@ -1140,3 +1140,423 @@ RowDone:
     Next row
     Set EB_EnrichRows = stats
 End Function
+
+' ================================================================ EB_InsertAuxRows
+' 按分组插入 EBOM 辅料独立行（端子 / 收缩管 / 胶带），逻辑与 Python core/ebom.py insert_aux_rows 严格一致。
+Private Function EB_MakeAuxRow(ByVal tmplRow As Object, ByVal matName As String, ByVal draw As String, _
+        ByVal spn As String, ByVal jetty As String, ByVal w3 As String, ByVal w2 As String, ByVal w1 As String, _
+        ByVal varsArr As Variant, ByVal grpKey As Variant) As Object
+    Dim d As Object
+    Set d = NewDict()
+    d.Add "车型", EB_FieldOrNull(tmplRow, "车型")
+    d.Add "版本", EB_FieldOrNull(tmplRow, "版本")
+    d.Add "线束图纸号", EB_FieldOrNull(tmplRow, "线束图纸号")
+    d.Add "图纸日期", EB_FieldOrNull(tmplRow, "图纸日期")
+    d.Add "线束型号", EB_FieldOrNull(tmplRow, "线束型号")
+    d.Add "线束型号Jetty码", EB_FieldOrNull(tmplRow, "线束型号Jetty码")
+    d.Add "看板号4", EB_NULL
+    d.Add "看板号3", IIf(Len(w3) > 0, w3, EB_NULL)
+    d.Add "看板号2", IIf(Len(w2) > 0, w2, EB_NULL)
+    d.Add "看板号1", IIf(Len(w1) > 0, w1, EB_NULL)
+    d.Add "材料名称", matName
+    d.Add "图纸号", IIf(Len(draw) > 0, draw, EB_NULL)
+    d.Add "客户号", IIf(Len(spn) > 0, spn, EB_NULL)
+    d.Add "客户号Jetty码", IIf(Len(jetty) > 0, jetty, EB_NULL)
+    d.Add "规格", EB_NULL
+    d.Add "颜色", EB_NULL
+    d.Add "下料长度_绞合前", EB_NULL
+    d.Add "下料长度_绞合后", EB_NULL
+    d.Add "用量", "1"
+    d.Add "单位", "pcs"
+    d.Add "端子1", EB_NULL
+    d.Add "端子1Jetty码", EB_NULL
+    d.Add "雨塞1", EB_NULL
+    d.Add "雨塞1Jetty码", EB_NULL
+    d.Add "压接类型1", EB_NULL
+    d.Add "端子2", EB_NULL
+    d.Add "端子2Jetty码", EB_NULL
+    d.Add "雨塞2", EB_NULL
+    d.Add "雨塞2Jetty码", EB_NULL
+    d.Add "压接类型2", EB_NULL
+    d.Add "焊点代号", EB_NULL
+    d.Add "焊点方向", EB_NULL
+    d.Add "处理方式", EB_NULL
+    d.Add "处理方式Jetty码", EB_NULL
+    d.Add "绝缘方式", EB_NULL
+    d.Add "绝缘方式Jetty码", EB_NULL
+    d.Add "护套1", EB_NULL
+    d.Add "孔位1", EB_NULL
+    d.Add "护套2", EB_NULL
+    d.Add "孔位2", EB_NULL
+    d.Add "送料工序", EB_NULL
+    d.Add "lose率", EB_NULL
+    d.Add "备注", EB_NULL
+    d.Add "_is_aux", True
+    d.Add "_dup", True
+    d.Add "_src", ""
+    d.Add "_grp_key", grpKey
+    d.Add "_variants", varsArr
+    Set EB_MakeAuxRow = d
+End Function
+
+Private Function EB_VarSeqCount(ByVal v As Variant) As Long
+    If IsEmpty(v) Or IsNull(v) Then Exit Function
+    If IsObject(v) Then
+        If TypeName(v) = "Collection" Then EB_VarSeqCount = v.count
+        Exit Function
+    End If
+    If IsArray(v) Then
+        If Not ArrIsEmpty(v) Then EB_VarSeqCount = UBound(v) - LBound(v) + 1
+    End If
+End Function
+
+Private Function EB_VarSeqAt(ByVal v As Variant, ByVal idx0 As Long) As String
+    If IsObject(v) Then
+        EB_VarSeqAt = EB_CellText(v(idx0 + 1))
+    ElseIf IsArray(v) Then
+        EB_VarSeqAt = EB_CellText(v(LBound(v) + idx0))
+    End If
+End Function
+
+Private Function EB_UnionVariants(ByVal touchRows As Collection) As Variant
+    Dim maxN As Long, row As Object, vv As Variant, cnt As Long, i As Long
+    Dim out() As Variant
+    maxN = 0
+    For Each row In touchRows
+        If row.Exists("_variants") Then
+            vv = row("_variants")
+            cnt = EB_VarSeqCount(vv)
+            If cnt > maxN Then maxN = cnt
+        End If
+    Next row
+    If maxN <= 0 Then
+        EB_UnionVariants = Array()
+        Exit Function
+    End If
+    ReDim out(0 To maxN - 1)
+    For i = 0 To maxN - 1
+        out(i) = EB_NULL
+    Next i
+    For Each row In touchRows
+        If row.Exists("_variants") Then
+            vv = row("_variants")
+            cnt = EB_VarSeqCount(vv)
+            If cnt > maxN Then cnt = maxN
+            For i = 0 To cnt - 1
+                If UCase$(EB_Strip(EB_VarSeqAt(vv, i))) = "X" Then out(i) = "X"
+            Next i
+        End If
+    Next row
+    EB_UnionVariants = out
+End Function
+
+Private Function EB_SingleValOrNull(ByVal col As Collection, ByVal fieldName As String) As String
+    Dim row As Object, uniq As Object, v As String
+    Set uniq = NewDict()
+    For Each row In col
+        v = EB_TextOf(row, fieldName)
+        If Len(v) > 0 And v <> EB_NULL Then
+            If Not uniq.Exists(v) Then uniq.Add v, True
+        End If
+    Next row
+    Dim kArr As Variant
+    If uniq.count = 1 Then
+        kArr = uniq.keys
+        EB_SingleValOrNull = CStr(kArr(0))
+    Else
+        EB_SingleValOrNull = EB_NULL
+    End If
+End Function
+
+Private Function EB_WeldPartsRow(ByVal row As Object, ByVal sep As String) As Collection
+    Dim out As Collection, raw As String, parts As Variant, i As Long, pt As String, seen As Object
+    Set out = New Collection
+    raw = EB_TextOf(row, "焊点代号")
+    If Len(raw) = 0 Or raw = EB_NULL Then
+        Set EB_WeldPartsRow = out
+        Exit Function
+    End If
+    Set seen = NewDict()
+    parts = Split(raw, sep)
+    For i = LBound(parts) To UBound(parts)
+        pt = EB_NormVal(parts(i))
+        If Len(pt) > 0 And pt <> EB_NULL Then
+            If Not seen.Exists(pt) Then
+                seen.Add pt, True
+                out.Add pt
+            End If
+        End If
+    Next i
+    Set EB_WeldPartsRow = out
+End Function
+
+Public Function EB_InsertAuxRows(ByVal rows As Collection, ByVal rulesObj As Object, ByVal maps As Object, _
+        ByVal points As Object, ByRef auxCount As Long) As Collection
+    Dim terminal_by_point As Object, process_by_point As Object, dirs As Object
+    Dim groundSet As Object, gDict As Object, gk As Variant
+    Dim outCol As Collection, block As Collection, termRows As Collection, procRows As Collection
+    Dim weldPts As Collection, weldRawLabel As Object, weldTouch As Object
+    Dim endPts As Collection, endRawLabel As Object, endTouch As Object
+    Dim r0 As Object, rNext As Object, rr As Object, tRows As Collection
+    Dim g As Variant, gNext As Variant, sep As String
+    Dim i As Long, j As Long, n As Long, sideIdx As Long, side As String
+    Dim rawW As String, parts As Variant, pi As Long, partRaw As String, pt As String
+    Dim w3Block As String, w2Block As String, w2Pt As String, w1Pt As String
+    Dim seenEp As Object, rawLab As String, lab As String, proc As Object, term As Object
+    Dim wpRow As Collection, singleCnt As Long, w2Vals As Object, tv As String, dispPt As String
+    Dim varsPt As Variant, item As Object, tRow As Object, twTxt As String, sDraw As String
+    Dim termEmpty As Boolean, procEmpty As Boolean
+
+    auxCount = 0
+    Set outCol = New Collection
+    If rows Is Nothing Or maps Is Nothing Then
+        If Not rows Is Nothing Then Set EB_InsertAuxRows = rows Else Set EB_InsertAuxRows = outCol
+        Exit Function
+    End If
+    Set terminal_by_point = EB_MapPart(maps, "terminal_by_point")
+    Set process_by_point = EB_MapPart(maps, "process_by_point")
+    termEmpty = True
+    If Not terminal_by_point Is Nothing Then
+        If terminal_by_point.count > 0 Then termEmpty = False
+    End If
+    procEmpty = True
+    If Not process_by_point Is Nothing Then
+        If process_by_point.count > 0 Then procEmpty = False
+    End If
+    If termEmpty And procEmpty Then
+        Set EB_InsertAuxRows = rows
+        Exit Function
+    End If
+
+    Set dirs = EB_DirectionSet(rulesObj)
+    sep = EB_Separator(rulesObj)
+    Set groundSet = NewDict()
+    If Not points Is Nothing Then
+        If points.Exists("ground") Then
+            If IsObject(points("ground")) Then
+                If TypeName(points("ground")) = "Dictionary" Then
+                    Set gDict = points("ground")
+                    For Each gk In gDict.keys
+                        groundSet(EB_NormVal(gk)) = True
+                    Next gk
+                End If
+            End If
+        End If
+    End If
+
+    n = rows.count
+    i = 1
+    Do While i <= n
+        Set r0 = rows(i)
+        g = TR_GroupKey(r0, rulesObj)
+        If Not IsArray(g) Then
+            outCol.Add r0
+            Set seenEp = NewDict()
+            For sideIdx = 1 To 2
+                side = CStr(sideIdx)
+                If Not EB_IsRl(EB_ValOf(r0, "孔位" & side), dirs) Then
+                    rawLab = EB_TextOf(r0, "护套" & side)
+                    lab = EB_NormVal(rawLab)
+                    If Len(lab) > 0 And lab <> EB_NULL Then
+                        If Not seenEp.Exists(lab) Then
+                            seenEp.Add lab, True
+                            Set proc = Nothing
+                            If Not process_by_point Is Nothing Then
+                                If process_by_point.Exists(lab) Then Set proc = process_by_point(lab)
+                            End If
+                            If Not proc Is Nothing Then
+                                w2Pt = EB_TextOf(r0, "看板号2")
+                                If Len(w2Pt) = 0 Then w2Pt = EB_NULL
+                                If w2Pt <> EB_NULL Then
+                                    w1Pt = EB_NULL
+                                Else
+                                    w1Pt = EB_TextOf(r0, "看板号1")
+                                    If Len(w1Pt) = 0 Then w1Pt = EB_NULL
+                                End If
+                                If Len(rawLab) > 0 Then sDraw = rawLab Else sDraw = lab
+                                varsPt = Array()
+                                If r0.Exists("_variants") Then varsPt = r0("_variants")
+                                outCol.Add EB_MakeAuxRow(r0, EB_TextOf(proc, "part"), sDraw, _
+                                    EB_TextOf(proc, "spn"), EB_TextOf(proc, "jetty"), _
+                                    EB_NULL, w2Pt, w1Pt, varsPt, Empty)
+                                auxCount = auxCount + 1
+                            End If
+                        End If
+                    End If
+                End If
+            Next sideIdx
+            i = i + 1
+        Else
+            j = i + 1
+            Do While j <= n
+                Set rNext = rows(j)
+                gNext = TR_GroupKey(rNext, rulesObj)
+                If Not IsArray(gNext) Then Exit Do
+                If CmpVariant(gNext, g) <> 0 Then Exit Do
+                j = j + 1
+            Loop
+
+            Set block = New Collection
+            For pi = i To j - 1
+                block.Add rows(pi)
+                outCol.Add rows(pi)
+            Next pi
+
+            w3Block = EB_SingleValOrNull(block, "看板号3")
+            w2Block = EB_SingleValOrNull(block, "看板号2")
+
+            ' 1) 收集组内所有非搭铁焊点（按首次出现顺序）
+            Set weldPts = New Collection
+            Set weldRawLabel = NewDict()
+            Set weldTouch = NewDict()
+            For Each rr In block
+                rawW = EB_TextOf(rr, "焊点代号")
+                If Len(rawW) > 0 And rawW <> EB_NULL Then
+                    parts = Split(rawW, sep)
+                    For pi = LBound(parts) To UBound(parts)
+                        partRaw = EB_Strip(CStr(parts(pi)))
+                        pt = EB_NormVal(partRaw)
+                        If Len(pt) > 0 And pt <> EB_NULL And left$(pt, 2) <> "GB" Then
+                            If Not groundSet.Exists(pt) Then
+                                If Not weldTouch.Exists(pt) Then
+                                    weldPts.Add pt
+                                    If Len(partRaw) > 0 Then weldRawLabel.Add pt, partRaw Else weldRawLabel.Add pt, pt
+                                    Set tRows = New Collection
+                                    weldTouch.Add pt, tRows
+                                End If
+                                weldTouch(pt).Add rr
+                            End If
+                        End If
+                    Next pi
+                End If
+            Next rr
+
+            Set termRows = New Collection
+            Set procRows = New Collection
+
+            For pi = 1 To weldPts.count
+                pt = CStr(weldPts(pi))
+                Set tRows = weldTouch(pt)
+                If w3Block = EB_NULL Then
+                    w2Pt = w2Block
+                Else
+                    singleCnt = 0
+                    Set w2Vals = NewDict()
+                    For Each tRow In tRows
+                        twTxt = EB_TextOf(tRow, "_tw")
+                        If Len(twTxt) = 0 Then
+                            Set wpRow = EB_WeldPartsRow(tRow, sep)
+                            If wpRow.count = 1 Then
+                                If CStr(wpRow(1)) = pt Then
+                                    singleCnt = singleCnt + 1
+                                    tv = EB_TextOf(tRow, "看板号2")
+                                    If Len(tv) = 0 Then tv = EB_NULL
+                                    If Not w2Vals.Exists(tv) Then w2Vals.Add tv, True
+                                End If
+                            End If
+                        End If
+                    Next tRow
+                    Dim kArr2 As Variant
+                    If singleCnt > 0 And w2Vals.count = 1 Then
+                        kArr2 = w2Vals.keys
+                        tv = CStr(kArr2(0))
+                        If tv <> EB_NULL Then w2Pt = tv Else w2Pt = EB_NULL
+                    Else
+                        w2Pt = EB_NULL
+                    End If
+                End If
+                varsPt = EB_UnionVariants(tRows)
+                dispPt = CStr(weldRawLabel(pt))
+                Set term = Nothing
+                If Not terminal_by_point Is Nothing Then
+                    If terminal_by_point.Exists(pt) Then Set term = terminal_by_point(pt)
+                End If
+                If Not term Is Nothing Then
+                    sDraw = EB_TextOf(term, "draw")
+                    If Len(sDraw) = 0 Then sDraw = dispPt
+                    termRows.Add EB_MakeAuxRow(block(1), "端子", sDraw, _
+                        EB_TextOf(term, "spn"), EB_TextOf(term, "jetty"), _
+                        w3Block, w2Pt, EB_NULL, varsPt, g)
+                End If
+                Set proc = Nothing
+                If Not process_by_point Is Nothing Then
+                    If process_by_point.Exists(pt) Then Set proc = process_by_point(pt)
+                End If
+                If Not proc Is Nothing Then
+                    procRows.Add EB_MakeAuxRow(block(1), EB_TextOf(proc, "part"), dispPt, _
+                        EB_TextOf(proc, "spn"), EB_TextOf(proc, "jetty"), _
+                        w3Block, w2Pt, EB_NULL, varsPt, g)
+                End If
+            Next pi
+
+            ' 2) 收集组内非焊点端点（如搭铁点 G204 / 大线径端）：仅补收缩管或胶带
+            Set endPts = New Collection
+            Set endRawLabel = NewDict()
+            Set endTouch = NewDict()
+            For Each rr In block
+                For sideIdx = 1 To 2
+                    side = CStr(sideIdx)
+                    If Not EB_IsRl(EB_ValOf(rr, "孔位" & side), dirs) Then
+                        rawLab = EB_TextOf(rr, "护套" & side)
+                        lab = EB_NormVal(rawLab)
+                        If Len(lab) > 0 And lab <> EB_NULL Then
+                            If Not weldTouch.Exists(lab) Then
+                                If Not endTouch.Exists(lab) Then
+                                    endPts.Add lab
+                                    endRawLabel.Add lab, rawLab
+                                    Set tRows = New Collection
+                                    endTouch.Add lab, tRows
+                                End If
+                                endTouch(lab).Add rr
+                            End If
+                        End If
+                    End If
+                Next sideIdx
+            Next rr
+
+            For pi = 1 To endPts.count
+                lab = CStr(endPts(pi))
+                Set proc = Nothing
+                If Not process_by_point Is Nothing Then
+                    If process_by_point.Exists(lab) Then Set proc = process_by_point(lab)
+                End If
+                If Not proc Is Nothing Then
+                    Set tRows = endTouch(lab)
+                    If w3Block = EB_NULL Then
+                        w2Pt = w2Block
+                    Else
+                        Set w2Vals = NewDict()
+                        For Each tRow In tRows
+                            tv = EB_TextOf(tRow, "看板号2")
+                            If Len(tv) = 0 Then tv = EB_NULL
+                            If Not w2Vals.Exists(tv) Then w2Vals.Add tv, True
+                        Next tRow
+                        Dim kArr3 As Variant
+                        If w2Vals.count = 1 Then
+                            kArr3 = w2Vals.keys
+                            tv = CStr(kArr3(0))
+                            If tv <> EB_NULL Then w2Pt = tv Else w2Pt = EB_NULL
+                        Else
+                            w2Pt = EB_NULL
+                        End If
+                    End If
+                    varsPt = EB_UnionVariants(tRows)
+                    procRows.Add EB_MakeAuxRow(block(1), EB_TextOf(proc, "part"), CStr(endRawLabel(lab)), _
+                        EB_TextOf(proc, "spn"), EB_TextOf(proc, "jetty"), _
+                        w3Block, w2Pt, EB_NULL, varsPt, g)
+                End If
+            Next pi
+
+            For Each item In termRows
+                outCol.Add item
+            Next item
+            For Each item In procRows
+                outCol.Add item
+            Next item
+            auxCount = auxCount + termRows.count + procRows.count
+            i = j
+        End If
+    Loop
+    Set EB_InsertAuxRows = outCol
+End Function
+

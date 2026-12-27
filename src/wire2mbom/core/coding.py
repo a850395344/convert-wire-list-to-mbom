@@ -11,8 +11,9 @@
   2) 同孔位合压单线（apply_crimp 标记 _crimp_key）：保留真实端子，同合压组共用一个 W2。
   3) 纯双绞线（无焊点）：按 TW 组各给一个 W2（W3='-'）。
   4) 搭铁单线 / 纯并头搭铁线（无压接点）：整组共用一个 W2（W3='-'）。
-  5) 压接搭铁线（含压接点 + 搭铁点，“先压接点，最后再搭铁”）：
-     各单焊点侧按 WELD|焊点|成员 分配 W2（过桥/纯搭铁分支 W2='-'），整组共用一个 W3。
+  5) 压接搭铁线（含压接点 + 搭铁点）：
+     · 仅 1 个压接点且无过桥（如 G204+SP099）：搭铁端开线 W1 已压接，无需二次合压，整组给 W2（W3='-'）；
+     · ≥2 个压接点或含过桥线：各单焊点侧按 WELD|焊点|成员 分配 W2（过桥/纯搭铁分支 W2='-'），整组共用一个 W3。
   6) 简单单焊点压接线（仅 1 个压接点且无过桥，与线径无关）：整组共用一个 W2（W3='-'）。
   7) 多焊点/含过桥压接大组：整组共用一个 W3，W2 按过桥拓扑仅给可先预压的一侧——
      · 2 焊点相桥：线多的一侧 SP + 过桥线给同一个 W2（先把这端压成带过桥尾巴的半成品），线少一侧给 '-'；
@@ -267,6 +268,7 @@ class KanbanCoder:
 
     # ---- 主入口
     def assign(self, rows: list[dict]) -> list[Issue]:
+        """原地为全部输出行分配看板号 1~3（看板号 4 固定 '-'），返回告警列表。"""
         by_group: dict[tuple, list[dict]] = collections.OrderedDict()
         pure_tw: dict[str, list[dict]] = collections.OrderedDict()
         crimp_singles: dict[str, list[dict]] = collections.OrderedDict()
@@ -372,19 +374,24 @@ class KanbanCoder:
                                 r["看板号2"] = fb
 
             elif (gcat == "搭铁" or gcat in ground_cats) and welds:
-                # 压接搭铁：先压接点（各单焊点侧 W2），最后再搭铁（整组 W3）
-                need_w3 = ("3" in explicit) if explicit else True
-                self._assign_weld_sides_w2(rs)
+                # 单焊点 + 搭铁（无过桥）：搭铁端在 W1 已压接，不涉及二次合压，仅给 W2（W3='-'）
+                # 多焊点 / 含过桥 + 搭铁：压接点间仍需合压，按过桥拓扑分配 W2 并给整组 W3
+                is_multi_weld = (len(welds) >= 2) or (bridge_is_complex and has_bridge)
+                need_w3 = ("3" in explicit) if explicit else is_multi_weld
                 if need_w3:
+                    if is_multi_weld:
+                        self._assign_weld_sides_w2(rs)
+                    else:
+                        w2 = self._code("2", g_cache)
+                        for r in rs:
+                            r["看板号2"] = w2
                     w3 = self._code("3", g_cache)
                     for r in rs:
                         r["看板号3"] = w3
                 else:
-                    if any(r["看板号2"] == NULL for r in rs):
-                        fb = self._code("2", g_cache)
-                        for r in rs:
-                            if r["看板号2"] == NULL:
-                                r["看板号2"] = fb
+                    w2 = self._code("2", g_cache)
+                    for r in rs:
+                        r["看板号2"] = w2
 
             elif gcat == "压接线":
                 is_multi_weld = (len(welds) >= 2) or (bridge_is_complex and has_bridge)

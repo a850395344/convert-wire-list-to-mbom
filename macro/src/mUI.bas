@@ -1,6 +1,8 @@
 Option Explicit
 
-' Console UI and public button macros for wire2mbom table macro.
+' wire2mbom · 操作台界面交互与按钮宏入口（mUI）
+' 职责：文件导入/粘贴调度、多工作表手选、会话级解析缓存、W1/W2/W3 完整初始看板强校验、进度状态栏刷新与调用流水线/导出。
+' 注：矩阵MBOM转PLMMBOM（mExtract.bas）与检查更新（mUpdater.bas）均仅由员工手动点击按钮触发，不随打开或生成自动运行。
 Private mBusy As Boolean
 Private mPrevScreen As Boolean
 Private mPrevEvents As Boolean
@@ -132,7 +134,7 @@ Private Sub UI_ActionStatus(ByVal text As String, ByVal fillHex As String, ByVal
     Dim ws As Worksheet
     Set ws = UI_Sheet()
     ws.Range("E36").Value = text
-    UI_PaintRange ws, "E36:L37", fillHex, fontHex, bold, False, 10, wrap, -4131, 1
+    UI_PaintRange ws, "E36:J37", fillHex, fontHex, bold, False, 9.5, True, -4131, 1
 End Sub
 
 Private Sub UI_Summary(ByVal line1 As String, ByVal line2 As String, ByVal line3 As String, Optional ByVal isError As Boolean = False)
@@ -742,7 +744,7 @@ Public Sub UI_Progress(ByVal pct As Long, ByVal msg As String)
     If pct > 100 Then pct = 100
     UI_Pill "转换中", UI_C_SOFT, UI_C_INFO
     ws.Range("E36").Value = "◌  正在转换  ·  " & CStr(pct) & "%  ·  " & msg
-    UI_PaintRange ws, "E36:L37", UI_C_SOFT, UI_C_PRIMARY, True, False, 10, False, -4131, 1
+    UI_PaintRange ws, "E36:J37", UI_C_SOFT, UI_C_PRIMARY, True, False, 9.5, True, -4131, 1
     fillCols = Int(8 * pct / 100)
     If fillCols < 0 Then fillCols = 0
     If pct > 0 And fillCols = 0 Then fillCols = 1

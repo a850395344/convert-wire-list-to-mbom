@@ -76,7 +76,7 @@ def _signal_value(v) -> bool:
     if isinstance(v, (int, float)):
         return float(v) > 0.0
     s = _text(v).upper()
-    return s in ("X", "√", "✓", "Y", "是", "●")
+    return s in ("X", "1", "√", "✓", "Y", "是", "●")
 
 
 def _find_col(header: list[str], *needles: str, rightmost: bool = False) -> int:
@@ -90,6 +90,7 @@ def _find_col(header: list[str], *needles: str, rightmost: bool = False) -> int:
 
 
 def load_ebom(path: str | Path, sheet_name: str | None = None) -> EbomMaps:
+    """读取 EBOM（自动识别 A/B 型生产列），返回导线、端子、雨塞与收缩管/胶带映射表。"""
     p = Path(path)
     if not p.exists():
         raise EbomError("EBOM 文件不存在：%s" % p)
@@ -298,6 +299,7 @@ def _unique_terminal(maps: EbomMaps, term: str):
 
 
 def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
+    """按 EBOM 映射就地补全客户号/Jetty、端子/雨塞与处理/绝缘方式，返回统计字典。"""
     stats = {
         "客户号已填": 0,
         "客户号Jetty已填": 0,
@@ -445,3 +447,226 @@ def enrich_rows(rows: list[dict], rules: dict, maps: EbomMaps) -> dict:
         elif any(_is_point_end(row, s, rules) for s in ("1", "2")):
             stats["绝缘方式缺失"] += 1
     return stats
+
+
+def _make_aux_row(template_row: dict, mat_name: str, draw: str, spn: str, jetty: str,
+                  w3: str, w2: str, w1: str, variants: list[str], grp_key) -> dict:
+    return {
+        "车型": template_row.get("车型", NULL) or NULL,
+        "版本": template_row.get("版本", NULL) or NULL,
+        "线束图纸号": template_row.get("线束图纸号", NULL) or NULL,
+        "图纸日期": template_row.get("图纸日期", NULL) or NULL,
+        "线束型号": template_row.get("线束型号", NULL) or NULL,
+        "线束型号Jetty码": template_row.get("线束型号Jetty码", NULL) or NULL,
+        "看板号4": NULL,
+        "看板号3": w3 or NULL,
+        "看板号2": w2 or NULL,
+        "看板号1": w1 or NULL,
+        "材料名称": mat_name,
+        "图纸号": draw or NULL,
+        "客户号": spn or NULL,
+        "客户号Jetty码": jetty or NULL,
+        "规格": NULL,
+        "颜色": NULL,
+        "下料长度_绞合前": NULL,
+        "下料长度_绞合后": NULL,
+        "用量": "1",
+        "单位": "pcs",
+        "端子1": NULL, "端子1Jetty码": NULL, "雨塞1": NULL, "雨塞1Jetty码": NULL, "压接类型1": NULL,
+        "端子2": NULL, "端子2Jetty码": NULL, "雨塞2": NULL, "雨塞2Jetty码": NULL, "压接类型2": NULL,
+        "焊点代号": NULL, "焊点方向": NULL,
+        "处理方式": NULL, "处理方式Jetty码": NULL,
+        "绝缘方式": NULL, "绝缘方式Jetty码": NULL,
+        "护套1": NULL, "孔位1": NULL, "护套2": NULL, "孔位2": NULL,
+        "送料工序": NULL, "lose率": NULL, "备注": NULL,
+        "_is_aux": True,
+        "_dup": True,
+        "_src": "",
+        "_grp_key": grp_key,
+        "_variants": list(variants),
+    }
+
+
+def _union_variants(touch_rows: list[dict]) -> list[str]:
+    n = max((len(r.get("_variants") or []) for r in touch_rows), default=0)
+    if n <= 0:
+        return []
+    out = [NULL] * n
+    for r in touch_rows:
+        vs = r.get("_variants") or []
+        for i in range(min(n, len(vs))):
+            if str(vs[i]).strip().upper() == "X":
+                out[i] = "X"
+    return out
+
+
+def _single_val_or_null(vals: list[str]) -> str:
+    uniq = {v for v in vals if v and v != NULL}
+    return next(iter(uniq)) if len(uniq) == 1 else NULL
+
+
+def _weld_parts_row(row: dict, sep: str) -> list[str]:
+    raw = _text(row.get("焊点代号"))
+    if not raw or raw == NULL:
+        return []
+    out: list[str] = []
+    for p in raw.split(sep):
+        n = _norm(p)
+        if n and n != NULL and n not in out:
+            out.append(n)
+    return out
+
+
+def insert_aux_rows(rows: list[dict], rules: dict, maps: EbomMaps | None,
+                    points=None) -> tuple[list[dict], int]:
+    """按分组插入 EBOM 辅料独立行（端子 / 收缩管 / 胶带）。
+
+    - 仅在 EBOM 实际存在对应记录时生成：压接点用收缩管就只出「收缩管」，用胶带就只出「胶带」，不出现未用物料；
+    - 涉及多个压接点（过桥/多焊点组/双绞压接大组）时，组内每个压接点各自独立成行（按点位去重）；
+    - 非焊点端点（如搭铁/大线径端）只按 EBOM process_by_point 补「收缩管」或「胶带」，不重复出「端子」。
+    """
+    if maps is None or not rows:
+        return list(rows), 0
+    if not maps.terminal_by_point and not maps.process_by_point:
+        return list(rows), 0
+
+    from .transform import group_key
+
+    sep = str((rules.get("weld", {}) or {}).get("bridge_separator", "&"))
+    ground_codes = {_norm(x) for x in (getattr(points, "ground_codes", ()) or ())}
+
+    out: list[dict] = []
+    aux_count = 0
+    i = 0
+    n = len(rows)
+
+    while i < n:
+        r0 = rows[i]
+        g = group_key(r0, rules)
+        if g is None:
+            out.append(r0)
+            # 无分组单线：若端点在 EBOM 有收缩管/胶带记录，紧跟其后输出
+            seen_ep: set[str] = set()
+            for side in ("1", "2"):
+                if is_rl(r0.get("孔位" + side), rules):
+                    continue
+                lab = _norm(r0.get("护套" + side))
+                if not lab or lab == NULL or lab in seen_ep:
+                    continue
+                seen_ep.add(lab)
+                proc = maps.process_by_point.get(lab)
+                if proc:
+                    w2 = _text(r0.get("看板号2")) or NULL
+                    w1 = NULL if w2 != NULL else (_text(r0.get("看板号1")) or NULL)
+                    out.append(_make_aux_row(
+                        r0, proc["part"], _text(r0.get("护套" + side)) or lab,
+                        _text(proc.get("spn")), _text(proc.get("jetty")),
+                        NULL, w2, w1, list(r0.get("_variants") or []), None
+                    ))
+                    aux_count += 1
+            i += 1
+            continue
+
+        j = i + 1
+        while j < n and group_key(rows[j], rules) == g:
+            j += 1
+        block = rows[i:j]
+        out.extend(block)
+
+        w3_block = _single_val_or_null([_text(r.get("看板号3")) for r in block])
+        w2_block = _single_val_or_null([_text(r.get("看板号2")) for r in block])
+
+        # 1) 收集组内所有非搭铁焊点（按首次出现顺序）
+        weld_pts: list[str] = []
+        weld_raw_label: dict[str, str] = {}
+        weld_touch: dict[str, list[dict]] = {}
+        for r in block:
+            raw_w = _text(r.get("焊点代号"))
+            if not raw_w or raw_w == NULL:
+                continue
+            for part_raw in raw_w.split(sep):
+                pt = _norm(part_raw)
+                if not pt or pt == NULL or pt.startswith("GB") or pt in ground_codes:
+                    continue
+                if pt not in weld_touch:
+                    weld_pts.append(pt)
+                    weld_raw_label[pt] = _text(part_raw) or pt
+                    weld_touch[pt] = []
+                weld_touch[pt].append(r)
+
+        term_rows: list[dict] = []
+        proc_rows: list[dict] = []
+
+        for pt in weld_pts:
+            t_rows = weld_touch[pt]
+            if w3_block == NULL:
+                w2_pt = w2_block
+            else:
+                single_non_tw = [
+                    r for r in t_rows
+                    if not _text(r.get("_tw")) and _weld_parts_row(r, sep) == [pt]
+                ]
+                if single_non_tw:
+                    w2_vals = {_text(r.get("看板号2")) or NULL for r in single_non_tw}
+                    w2_pt = next(iter(w2_vals)) if len(w2_vals) == 1 and next(iter(w2_vals)) != NULL else NULL
+                else:
+                    w2_pt = NULL
+            vars_pt = _union_variants(t_rows)
+            disp_pt = weld_raw_label[pt]
+            term = maps.terminal_by_point.get(pt)
+            if term:
+                term_rows.append(_make_aux_row(
+                    block[0], "端子", _text(term.get("draw")) or disp_pt,
+                    _text(term.get("spn")), _text(term.get("jetty")),
+                    w3_block, w2_pt, NULL, vars_pt, g
+                ))
+            proc = maps.process_by_point.get(pt)
+            if proc:
+                proc_rows.append(_make_aux_row(
+                    block[0], proc["part"], disp_pt,
+                    _text(proc.get("spn")), _text(proc.get("jetty")),
+                    w3_block, w2_pt, NULL, vars_pt, g
+                ))
+
+        # 2) 收集组内非焊点端点（如搭铁点 G204 / 大线径端）：仅补收缩管或胶带
+        weld_set = set(weld_pts)
+        end_pts: list[str] = []
+        end_raw_label: dict[str, str] = {}
+        end_touch: dict[str, list[dict]] = {}
+        for r in block:
+            for side in ("1", "2"):
+                if is_rl(r.get("孔位" + side), rules):
+                    continue
+                raw_lab = _text(r.get("护套" + side))
+                lab = _norm(raw_lab)
+                if not lab or lab == NULL or lab in weld_set:
+                    continue
+                if lab not in end_touch:
+                    end_pts.append(lab)
+                    end_raw_label[lab] = raw_lab
+                    end_touch[lab] = []
+                end_touch[lab].append(r)
+
+        for lab in end_pts:
+            proc = maps.process_by_point.get(lab)
+            if not proc:
+                continue
+            t_rows = end_touch[lab]
+            if w3_block == NULL:
+                w2_ep = w2_block
+            else:
+                w2_vals = {_text(r.get("看板号2")) or NULL for r in t_rows}
+                w2_ep = next(iter(w2_vals)) if len(w2_vals) == 1 and next(iter(w2_vals)) != NULL else NULL
+            vars_ep = _union_variants(t_rows)
+            proc_rows.append(_make_aux_row(
+                block[0], proc["part"], end_raw_label[lab],
+                _text(proc.get("spn")), _text(proc.get("jetty")),
+                w3_block, w2_ep, NULL, vars_ep, g
+            ))
+
+        out.extend(term_rows)
+        out.extend(proc_rows)
+        aux_count += len(term_rows) + len(proc_rows)
+        i = j
+
+    return out, aux_count

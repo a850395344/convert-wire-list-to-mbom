@@ -1,8 +1,10 @@
 Option Explicit
 
-' wire2mbom · 看板号编码（对应 Python core/coding.py）
-' 看板号 1/2/3 = W + 级别 + 项目号 + 部位 + 5 位流水；看板号 4 不做，固定 "-"。
-' 无地址数据（address_data_present=false）时按首次出现顺序生成占位码并返回告警。
+' wire2mbom · 看板号编码（对应 Python core/coding.py，逻辑 100% 对称）
+' 规则摘要：
+'   - 优先使用首页 W1/W2/W3 完整初始看板号按十进制字符串顺延递增（保前导零、不溢出）；看板号 4 固定 "-"；
+'   - W1 按回路号发放（跨配置共用）；单线仅 W1；合压单线/纯双绞/搭铁单线与并头搭铁/单焊点压接/单焊点压接搭铁/屏蔽/铝/天线/气囊整组 W2；
+'   - 多焊点/过桥压接、多焊点/过桥压接搭铁、双绞压接大组整组 W3（W2 按过桥拓扑分配，TW 按对复用）；无初始号时生成占位码并告警。
 
 Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Optional ByVal rulesObj As Object = Nothing, Optional ByVal points As Object = Nothing, Optional ByVal lookup As Variant = Empty, Optional ByVal kanbanStarts As Object = Nothing) As Collection
     Dim issues As Collection
@@ -239,25 +241,28 @@ Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Option
             End If
 
         ElseIf (gcat = "搭铁" Or groundCats.Exists(gcat)) And welds.Count > 0 Then
-            ' 压接搭铁：先压接点（各单焊点侧 W2），最后再搭铁（整组 W3）
-            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = True
-            KC_AssignWeldSidesW2 state, rs, Nothing
+            ' 单焊点 + 搭铁（无过桥）：搭铁端在 W1 已压接，不涉及二次合压，仅给 W2（W3='-'）
+            ' 多焊点 / 含过桥 + 搭铁：压接点间仍需合压，按过桥拓扑分配 W2 并给整组 W3
+            isMultiWeld = (welds.Count >= 2) Or (bridgeIsComplex And hasBridge)
+            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = isMultiWeld
             If needW3 Then
+                If isMultiWeld Then
+                    KC_AssignWeldSidesW2 state, rs, Nothing
+                Else
+                    w2 = KC_Code(state, "2", gCache)
+                    For Each row In rs
+                        row("看板号2") = w2
+                    Next row
+                End If
                 w3 = KC_Code(state, "3", gCache)
                 For Each row In rs
                     row("看板号3") = w3
                 Next row
             Else
-                anyBlankW2 = False
+                w2 = KC_Code(state, "2", gCache)
                 For Each row In rs
-                    If KC_RowStr(row, "看板号2", "-") = "-" Then anyBlankW2 = True: Exit For
+                    row("看板号2") = w2
                 Next row
-                If anyBlankW2 Then
-                    fb = KC_Code(state, "2", gCache)
-                    For Each row In rs
-                        If KC_RowStr(row, "看板号2", "-") = "-" Then row("看板号2") = fb
-                    Next row
-                End If
             End If
 
         ElseIf gcat = "压接线" Then

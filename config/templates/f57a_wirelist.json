@@ -10,7 +10,17 @@
     "start_col": 20,
     "count": 12,
     "name_from_header": true,
-    "mark_value": "X"
+    "mark_value": "X",
+    "mark_values": [
+      "X",
+      "x",
+      "√",
+      "✓",
+      "1",
+      "Y",
+      "是",
+      "●"
+    ]
   },
   "config_column": "配置",
   "meta_rules": [

@@ -10,7 +10,7 @@ from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
 from .models import ConvertResult
-from .rules import category
+from .rules import category, display_material_name
 from .transform import group_key
 
 NULL = "-"
@@ -58,22 +58,28 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
     date_col = int(sep_cfg.get("date_column", 4))
     sep_fill = str(sep_cfg.get("fill", NULL))
     for row in result.rows:
-        grp = group_key(row, rules)
-        cat = str(grp[0]) if grp is not None else category(row["材料名称"], rules)
-        new_section = prev_cat is not None and cat != prev_cat
-        new_group = grp is not None and prev_grp is not None and grp != prev_grp
-        if new_section or new_group:
-            r += 1
-            for j in range(1, ncol + 1):
-                v = result.meta.get("日期") if j == date_col else sep_fill
-                c = ws.cell(row=r, column=j, value=v if v else sep_fill)
-                c.font = body_font
-                c.alignment = Alignment(horizontal="center", vertical="center")
-                c.border = border
-        prev_cat = cat
-        prev_grp = grp if grp is not None else prev_grp
+        is_aux = bool(row.get("_is_aux"))
+        if not is_aux:
+            grp = group_key(row, rules)
+            cat = str(grp[0]) if grp is not None else category(row["材料名称"], rules)
+            new_section = prev_cat is not None and cat != prev_cat
+            new_group = grp is not None and prev_grp is not None and grp != prev_grp
+            if new_section or new_group:
+                r += 1
+                for j in range(1, ncol + 1):
+                    v = result.meta.get("日期") if j == date_col else sep_fill
+                    c = ws.cell(row=r, column=j, value=v if v else sep_fill)
+                    c.font = body_font
+                    c.alignment = Alignment(horizontal="center", vertical="center")
+                    c.border = border
+            prev_cat = cat
+            prev_grp = grp if grp is not None else prev_grp
         r += 1
-        vals = [row.get(k, NULL) if str(row.get(k, "")) != "" else NULL for k in columns]
+        vals = [
+            (display_material_name(row.get(k, NULL), rules) if k == "材料名称" and not is_aux
+             else (row.get(k, NULL) if str(row.get(k, "")) != "" else NULL))
+            for k in columns
+        ]
         row_variants = list(row.get("_variants") or [])
         if len(row_variants) < len(result.variants):
             row_variants += [NULL] * (len(result.variants) - len(row_variants))
@@ -108,9 +114,10 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
         c.alignment = Alignment(horizontal="center")
     reasons = cfg.get("missing_reasons", {})
     r2 = 4
-    total = len(result.rows)
+    wire_rows = [row for row in result.rows if not row.get("_is_aux")]
+    total = len(wire_rows)
     for col in columns:
-        filled = sum(1 for row in result.rows if str(row.get(col, NULL)) not in (NULL, ""))
+        filled = sum(1 for row in wire_rows if str(row.get(col, NULL)) not in (NULL, ""))
         vals = [col, filled, total - filled, reasons.get(col, "自动填充")]
         for j, v in enumerate(vals, start=1):
             c = ws2.cell(row=r2, column=j, value=v)
@@ -228,8 +235,8 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
         ("合压端子", "连接器端同 (护套+孔位+端子) 多根：保留真实端子型号与 Jetty 码（不写 siehe），"
                     "合压单线同组共用看板2（本次识别 端子1侧 %d 处、端子2侧 %d 处）"
                     % (st.get("crimp", {}).get("端子1", 0), st.get("crimp", {}).get("端子2", 0))),
-        ("下料长度", "绞合后 = 回路表净长度；不厂内绞合时绞前=绞后；厂内绞合（绞合线非空）绞前留 '-' 待 ME"),
-        ("材料名称", "按项目词表归类：单线/压接线/双绞线TW/双绞压接线TW/屏蔽线MC/屏蔽层引线/天线/铝线/气囊总成"),
+        ("下料长度", "绞合后 = 回路表净长度；普通非绞合线绞前填 '-'；双绞线（非总成不开线）与气囊总成绞前填「需要ME验证后填写」"),
+        ("材料名称", "导出显示：单线/压接线/搭铁线统一写「电线」，双绞线直写编号（如 TW138），屏蔽/铝线/天线/气囊保留原名；EBOM 辅料独立成行（端子/收缩管/胶带）"),
         ("配置列", ("%d 个配置：%s" % (len(result.variants), "、".join(result.variants)))
                    if result.variants else "0 个配置（按单配置全量导出 43 列 MBOM）"),
         ("", ""),
@@ -246,7 +253,7 @@ def export_mbom(result: ConvertResult, out_path: str | os.PathLike, rules: dict)
                   "同一回路号可在多个配置组重复，每段只保留该组配置的 X；"
                   "物料汇总/下料按回路号去重。屏蔽线按 MC；天线按备注总成；气囊/铝线按客户号"),
         ("看板分级规则", "全导线给看板1（同回路共用）；纯单线仅看板1；合压单线/纯双绞线/搭铁单线与纯并头搭铁/"
-                   "单焊点压接线/屏蔽线/铝线/天线/气囊给看板2；过桥多焊点压接线、双绞压接线、压接搭铁线给看板3"
+                   "单焊点压接线/单焊点压接搭铁线/屏蔽线/铝线/天线/气囊给看板2；过桥多焊点压接线、双绞压接线、多焊点/过桥压接搭铁线给看板3"
                    "（2焊点过桥取线多侧SP连同过桥线给看板2、少侧留 '-'；≥3焊点外端SP连各自过桥给看板2、中间枢纽SP留 '-'；TW按对给看板2，同组合跨配置复用，与线径无关）"),
         ("过桥线处理", "两端都是压接点的过桥线：不拆端、不单独成组，作为大组里的普通一行；"
                   "焊点代号/方向保留 A&B 写法，随大组配置集合一起复制"),

@@ -6,8 +6,27 @@ Option Explicit
 ' mConfig（CFG_RulesObject）、mRules（RL_*）、mGround（GR_ApplyGroundGrouping）。
 
 Private Const TR_NULL As String = "-"
+Private Const TR_ME_VERIFY_PRE_LEN As String = "需要ME验证后填写"
+Private Const TR_ASM_NO_CUT_TAG As String = "总成，不开线"
 Private gTR_TwRx As Object
 Private gTR_NumRx As Object
+
+' 备注加工：总成不开线类（气囊总成/天线/原备注含“总成”或“不开线”）追加“总成，不开线”，已有则不重复。
+Private Function TR_FormatAssemblyNote(ByVal noteRaw As String, ByVal isAsm As Boolean) As String
+    Dim s As String
+    s = PyStrip(noteRaw)
+    If Not isAsm Then
+        If Len(s) > 0 Then TR_FormatAssemblyNote = s Else TR_FormatAssemblyNote = TR_NULL
+        Exit Function
+    End If
+    If Len(s) = 0 Or s = TR_NULL Then
+        TR_FormatAssemblyNote = TR_ASM_NO_CUT_TAG
+    ElseIf InStr(1, s, "不开线", vbBinaryCompare) > 0 Then
+        TR_FormatAssemblyNote = s
+    Else
+        TR_FormatAssemblyNote = s & "；" & TR_ASM_NO_CUT_TAG
+    End If
+End Function
 
 Private Function TR_Rules(ByVal rulesObj As Object) As Object
     If rulesObj Is Nothing Then
@@ -2088,13 +2107,17 @@ Public Function TR_BuildRows(ByVal meta As Object, ByVal variants As Variant, By
                     End If
                 Next pi
             End If
-            If Len(tw) > 0 Then
-                preLen = TR_NULL
-            ElseIf netOk Then
-                preLen = net
+            Dim noteRaw As String, isAsmNoCut As Boolean, rowNote As String
+            noteRaw = TR_FRaw(f, "备注")
+            isAsmNoCut = (catMat = "气囊总成") Or (catMat = "天线") _
+                Or (InStr(1, noteRaw, "总成", vbBinaryCompare) > 0) _
+                Or (InStr(1, noteRaw, "不开线", vbBinaryCompare) > 0)
+            If (catMat = "气囊总成") Or ((catMat = "双绞线" Or catMat = "双绞压接线") And (Not isAsmNoCut)) Then
+                preLen = TR_ME_VERIFY_PRE_LEN
             Else
                 preLen = TR_NULL
             End If
+            rowNote = TR_FormatAssemblyNote(noteRaw, isAsmNoCut)
             If netOk Then postLen = net Else postLen = TR_NULL
             cfgStr = TR_FRaw(f, "_cfg")
             Set row = NewDict()
@@ -2141,7 +2164,7 @@ Public Function TR_BuildRows(ByVal meta As Object, ByVal variants As Variant, By
             row.Add "孔位2", TR_FValOrNull(f, "右孔位")
             row.Add "送料工序", TR_NULL
             row.Add "lose率", TR_NULL
-            row.Add "备注", TR_FValOrNull(f, "备注")
+            row.Add "备注", rowNote
             ' ---- 内部键
             row.Add "_tw", tw
             row.Add "_shield_mc", shieldMc

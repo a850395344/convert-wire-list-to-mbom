@@ -870,11 +870,11 @@ def test_kanban_rules_v107(tmp_path):
     assert by_c["GM01"][0]["看板号2"] == by_c["GM02"][0]["看板号2"]
     assert by_c["GM01"][0]["看板号3"] == "-" and by_c["GM02"][0]["看板号3"] == "-"
 
-    # 9. 压接搭铁线：先压接点 SP040 (共用 W2)，最后搭铁 GB03 (整组 W3)
+    # 9. 单焊点压接搭铁线 (GB03 + SP040)：搭铁端 W1 已压接，无需二次合压 → 整组共用 W2，W3="-"
     gw_w2 = {by_c[c][0]["看板号2"] for c in ("GW01", "GW02", "GW03")}
     gw_w3 = {by_c[c][0]["看板号3"] for c in ("GW01", "GW02", "GW03")}
     assert len(gw_w2) == 1 and next(iter(gw_w2)).startswith("W2")
-    assert len(gw_w3) == 1 and next(iter(gw_w3)).startswith("W3")
+    assert gw_w3 == {"-"}
 
     # 10. 铝线与屏蔽线：W1+W2，无 W3
     assert str(by_c["AL01"][0]["看板号2"]).startswith("W2") and by_c["AL01"][0]["看板号3"] == "-"
@@ -1010,3 +1010,191 @@ def test_kanban_bridge_topologies_v109(tmp_path):
     g_w2 = {by_c[c]["看板号2"] for c in ("G2", "G3", "G4", "G_BR")}
     assert len(g_w2) == 1 and next(iter(g_w2)).startswith("W2")
     assert len({by_c[c]["看板号3"] for c in ("G1", "G_BR", "G2", "G3", "G4")}) == 1
+
+
+def test_v1011_sheet1_rules_and_ebom_aux_rows(tmp_path):
+    """验证 v1.0.11 全部新规则：
+    1) 单焊点压接搭铁（G204+SP099）仅 W2（W3='-'）；多焊点过桥搭铁仍保留 W3；
+    2) 导出「材料名称」：单线/压接/搭铁统一为「电线」，双绞直写 TWxxx，屏蔽/铝线/天线/气囊保留原名；
+    3) 「下料长度_绞合前」：非 TW 普通线及 TW 总成不开线填 '-'，TW 与气囊总成填「需要ME验证后填写」；
+    4) 「备注」：气囊总成、天线、原备注含「总成」或「不开线」的行追加「总成，不开线」；
+    5) EBOM 辅料独立成行：端子/收缩管/胶带按点位真实用料生成（收缩管不生胶带，胶带不生收缩管），
+       多压接线/过桥组每个压接点各自成行，W3 组内仅预压侧带 W2、另一侧/TW 焊点只带 W3。
+    """
+    import openpyxl
+    from wire2mbom.core.ebom import EbomMaps
+    from wire2mbom.core.points import PointsTable
+
+    src = tmp_path / "v1011.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append(["项目", "T09Y1", "版本", "V1", "日期", "2026.12.28"])
+    ws.append(["回路号", "线径", "颜色", "线种", "绞合线", "备注",
+               "左标号", "左孔位", "左端子", "左防水栓",
+               "右标号", "右孔位", "右端子", "右防水栓",
+               "净长度", "配置", "C1", "C2"])
+    for r in [
+        # 普通单线（H01 假定在 EBOM 有收缩管，不应多插分隔行）
+        ["S01", "0.5", "R", "FLRY-A", "", "", "H01", "1", "T01", "", "H02", "1", "T02", "", "500", "ALL", "X", "X"],
+        # 单焊点压接搭铁（G204 + SP099）：超声波+收缩管（无端子、无胶带），W2 only (W3='-')
+        ["G204A", "1.0", "B", "FLRY-A", "", "", "G204", "1", "", "", "SP099", "L", "", "", "200", "ALL", "X", "X"],
+        ["G204B", "0.5", "B", "FLRY-A", "", "", "SP099", "R", "", "", "H03", "1", "T03", "", "210", "ALL", "X", "X"],
+        # 2 焊点过桥压接线：SP10（3 线）+ 过桥 + SP20（1 线）；SP10 中压+收缩管，SP20 超声波+胶带
+        ["BR1", "0.5", "Y", "FLRY-A", "", "", "SP10", "L", "", "", "H10", "1", "T10", "", "300", "ALL", "X", "X"],
+        ["BR2", "0.5", "Y", "FLRY-A", "", "", "SP10", "L", "", "", "H11", "1", "T11", "", "310", "ALL", "X", "X"],
+        ["BR3", "0.5", "Y", "FLRY-A", "", "", "SP10", "R", "", "", "H12", "1", "T12", "", "320", "ALL", "X", "X"],
+        ["BR_M", "0.5", "Y", "FLRY-A", "", "", "SP10", "R", "", "", "SP20", "L", "", "", "180", "ALL", "X", "X"],
+        ["BR4", "0.5", "Y", "FLRY-A", "", "", "SP20", "R", "", "", "H13", "1", "T13", "", "330", "ALL", "X", "X"],
+        # 纯双绞线 TW002（正常绞合 -> 绞前「需要ME验证后填写」）
+        ["TP1", "0.35", "W", "FLRY-A", "TW002", "绞距25±5", "H20", "1", "T20", "", "H21", "1", "T21", "", "600", "ALL", "X", "X"],
+        ["TP2", "0.35", "G", "FLRY-A", "TW002", "绞距25±5", "H20", "2", "T20", "", "H21", "2", "T21", "", "600", "ALL", "X", "X"],
+        # 总成双绞线 TW140（总成不开线 -> 绞前 '-'，备注保留并追加「总成，不开线」）
+        ["TA1", "0.5", "W", "FLRY-A", "TW140", "总成", "H22", "1", "", "", "H23", "1", "", "", "400", "ALL", "X", "X"],
+        ["TA2", "0.5", "B", "FLRY-A", "TW140", "总成", "H22", "2", "", "", "H23", "2", "", "", "400", "ALL", "X", "X"],
+        # 气囊总成（绞前「需要ME验证后填写」+ 备注追加「总成，不开线」）
+        ["AB1", "0.5", "Y", "FLRY-A", "", "气囊线", "H30", "1", "T30", "", "H31", "1", "T31", "", "700", "ALL", "X", "X"],
+        # 天线（备注追加「总成，不开线」，绞前 '-'）
+        ["AN1", "0.5", "B", "COCB", "", "FAKRA天线", "H40", "1", "T40", "", "H41", "1", "T41", "", "800", "ALL", "X", "X"],
+        # 屏蔽线 MC099（保留原名，绞前 '-'）
+        ["SH1", "0.35", "W", "FLRY-A", "MC099", "屏蔽线", "H50", "1", "T50", "", "H51", "1", "T51", "", "650", "ALL", "X", "X"],
+        # 铝线（保留原名，绞前 '-'）
+        ["AL1", "10", "R", "FLALRY-B", "", "", "H60", "1", "T60", "", "H61", "1", "T61", "", "900", "ALL", "X", "X"],
+    ]:
+        ws.append(r)
+    wb.save(src)
+
+    ebom = EbomMaps()
+    ebom.terminal_by_point = {
+        "SP10": {"draw": "SP10", "part": "端子", "spn": "TM-1011000", "jetty": "1TM-00502", "supplier": ""},
+        "G204": {"draw": "G204", "part": "端子", "spn": "RING-G204", "jetty": "1TM-99999", "supplier": ""},
+    }
+    ebom.process_by_point = {
+        "H01": {"part": "收缩管", "kind": "shrink", "spn": "A1-L14-45B", "jetty": "1ST-00379-45"},
+        "G204": {"part": "收缩管", "kind": "shrink", "spn": "A1-L5.75-30B", "jetty": "1ST-00376-30"},
+        "SP099": {"part": "收缩管", "kind": "shrink", "spn": "A1-L11-50B", "jetty": "1ST-00439-50"},
+        "SP10": {"part": "收缩管", "kind": "shrink", "spn": "A1-L7.5-50B", "jetty": "1ST-00438-50"},
+        "SP20": {"part": "胶带", "kind": "tape", "spn": "CH268-38*50m-R", "jetty": "1TP-00352"},
+    }
+    pts = PointsTable(ground={"G204": {}})
+    starts = {"1": "W1T09Y100001", "2": "W2T09Y100001", "3": "W3T09Y100001"}
+    out = tmp_path / "v1011_out.xlsx"
+    res = Pipeline(template=loader.load_template("auto_wirelist"), points=pts, ebom=ebom, kanban_starts=starts).run(src, out)
+    assert res.ok, res.errors
+
+    # 检查导出 MBOM 表格内容
+    ewb = openpyxl.load_workbook(out)
+    ews = ewb["MBOM"]
+    exported = []
+    for rr in range(2, ews.max_row + 1):
+        vals = [ews.cell(rr, cc).value for cc in range(1, 44)]
+        if str(vals[3]) not in ("-", "", None) and all(str(v) == "-" for ii, v in enumerate(vals) if ii != 3):
+            continue
+        exported.append(dict(zip([ews.cell(1, cc).value for cc in range(1, 44)], vals)))
+    by_d = {}
+    for er in exported:
+        by_d.setdefault((er["材料名称"], er["图纸号"]), []).append(er)
+
+    # 1) 单焊点压接搭铁：只有 W2，没有 W3
+    assert by_d[("电线", "G204A")][0]["看板号3"] == "-"
+    g204_w2 = by_d[("电线", "G204A")][0]["看板号2"]
+    assert g204_w2.startswith("W2") and g204_w2 == by_d[("电线", "G204B")][0]["看板号2"]
+
+    # 2) 材料名称
+    assert ("电线", "S01") in by_d and ("电线", "BR1") in by_d and ("电线", "G204A") in by_d
+    assert ("TW002", "TP1") in by_d and ("TW140", "TA1") in by_d
+    assert ("气囊总成", "AB1") in by_d and ("天线", "AN1") in by_d
+    assert ("屏蔽线MC099", "SH1") in by_d and ("铝线", "AL1") in by_d
+
+    # 3) 下料长度_绞合前
+    assert by_d[("电线", "S01")][0]["下料长度_绞合前"] == "-"
+    assert by_d[("TW002", "TP1")][0]["下料长度_绞合前"] == "需要ME验证后填写"
+    assert by_d[("TW140", "TA1")][0]["下料长度_绞合前"] == "-"
+    assert by_d[("气囊总成", "AB1")][0]["下料长度_绞合前"] == "需要ME验证后填写"
+    assert by_d[("天线", "AN1")][0]["下料长度_绞合前"] == "-"
+    assert by_d[("屏蔽线MC099", "SH1")][0]["下料长度_绞合前"] == "-"
+    assert by_d[("铝线", "AL1")][0]["下料长度_绞合前"] == "-"
+
+    # 4) 备注追加「总成，不开线」
+    assert by_d[("气囊总成", "AB1")][0]["备注"] == "气囊线；总成，不开线"
+    assert by_d[("天线", "AN1")][0]["备注"] == "FAKRA天线；总成，不开线"
+    assert by_d[("TW140", "TA1")][0]["备注"] == "总成；总成，不开线"
+    assert by_d[("TW002", "TP1")][0]["备注"] == "绞距25±5"
+
+    # 5) 辅料独立成行（多压接线均写上，且收缩管/胶带互斥不出现未用物料，无重复 G204 端子行）
+    assert ("端子", "G204") not in by_d
+    assert ("端子", "SP099") not in by_d
+    assert ("胶带", "SP099") not in by_d
+    assert by_d[("收缩管", "H01")][0]["看板号1"] == by_d[("电线", "S01")][0]["看板号1"]
+    assert by_d[("收缩管", "SP099")][0]["看板号2"] == g204_w2 and by_d[("收缩管", "SP099")][0]["看板号3"] == "-"
+    assert by_d[("收缩管", "G204")][0]["看板号2"] == g204_w2 and by_d[("收缩管", "G204")][0]["看板号3"] == "-"
+    sp10_w3 = by_d[("电线", "BR1")][0]["看板号3"]
+    sp10_w2 = by_d[("电线", "BR1")][0]["看板号2"]
+    assert by_d[("端子", "SP10")][0]["看板号3"] == sp10_w3 and by_d[("端子", "SP10")][0]["看板号2"] == sp10_w2
+    assert by_d[("收缩管", "SP10")][0]["看板号3"] == sp10_w3 and by_d[("收缩管", "SP10")][0]["看板号2"] == sp10_w2
+    assert ("胶带", "SP10") not in by_d
+    assert ("端子", "SP20") not in by_d
+    assert ("收缩管", "SP20") not in by_d
+    assert by_d[("胶带", "SP20")][0]["看板号3"] == sp10_w3 and by_d[("胶带", "SP20")][0]["看板号2"] == "-"
+    assert by_d[("胶带", "SP20")][0]["用量"] == "1" and by_d[("胶带", "SP20")][0]["单位"] == "pcs"
+    # 物料汇总不能把辅料算进导线根数（16 根物理线）
+    assert sum(b["数量"] for b in res.aggregation) == 16
+    # 单线 S01 后紧跟 收缩管 H01，不能插分隔行
+    s01_idx = next(i for i, er in enumerate(exported) if er["图纸号"] == "S01")
+    assert exported[s01_idx + 1]["材料名称"] == "收缩管" and exported[s01_idx + 1]["图纸号"] == "H01"
+
+
+def test_config_marks_X_x_1_and_version_rollover(tmp_path):
+    """验证配置标记同时识别大写 X / 小写 x / 文本 "1" / 数字 1，以及版本号逢 10 进 1。"""
+    import openpyxl
+    from wire2mbom.core.ebom import _signal_value
+    from wire2mbom.version import bump_version_decimal
+
+    assert bump_version_decimal("1.0.9") == "1.1.0"
+    assert bump_version_decimal("1.0.10") == "1.1.0"
+    assert bump_version_decimal("1.1.8") == "1.1.9"
+    assert bump_version_decimal("1.1.9") == "1.2.0"
+    assert bump_version_decimal("1.9.9") == "2.0.0"
+
+    assert _signal_value("X") and _signal_value("x") and _signal_value("1") and _signal_value(1)
+    assert not _signal_value("0") and not _signal_value(0) and not _signal_value("-") and not _signal_value("")
+
+    src = tmp_path / "cfg_marks.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append(["项目", "CFG1", "版本", "V1", "日期", "2026.12.28"])
+    ws.append(["回路号", "线径", "颜色", "线种", "备注",
+               "左标号", "左孔位", "左端子", "右标号", "右孔位", "右端子",
+               "净长度", "配置", "C1", "C2", "C3", "C4"])
+    ws.append(["W1", "0.5", "R", "FLRY-A", "", "H1", "1", "T1", "H2", "1", "T2", "500", "", "X", "x", "1", 1])
+    ws.append(["W2", "0.5", "B", "FLRY-A", "", "H3", "1", "T3", "H4", "1", "T4", "400", "", "", "x", "-", 0])
+    wb.save(src)
+
+    tpl_auto = loader.load_template("auto_wirelist")
+    meta, variants, records = WireListReader(tpl_auto, loader.load_rules()).read(src)
+    assert variants == ["C1", "C2", "C3", "C4"]
+    assert records[0].pattern == "1111"
+    assert records[1].pattern == "0100"
+    # f57a_wirelist 模板允许集合也应包含 X / x / 1
+    tpl_f57 = loader.load_template("f57a_wirelist")
+    allowed_f57 = {str(m).upper() for m in tpl_f57["variants"]["mark_values"]}
+    assert {"X", "1"} <= allowed_f57 and "x" in tpl_f57["variants"]["mark_values"]
+
+
+def test_latest_manifest_and_no_personal_site():
+    """校验 macro/latest.json 与 version.py 同步、且下载源仅指向 Gitee / GitHub（不含个人站）。"""
+    import json
+    from wire2mbom.version import __macro_version__, __version__
+
+    manifest = json.loads((ROOT / "macro" / "latest.json").read_text(encoding="utf-8"))
+    assert manifest["macro_version"] == __macro_version__
+    assert manifest["core_version"] == __version__
+    for key in ("download_gitee", "download_github", "release_page_gitee", "release_page_github"):
+        assert manifest[key].startswith("https://"), (key, manifest[key])
+        assert "learnpro.com.cn" not in manifest[key]
+    assert manifest["download_gitee"].startswith("https://gitee.com/")
+    assert manifest["download_github"].startswith("https://github.com/")
+    assert manifest["min_bytes"] >= 200000
+    updater_src = (ROOT / "macro" / "src" / "mUpdater.bas").read_text(encoding="utf-8")
+    assert "learnpro.com.cn" not in updater_src

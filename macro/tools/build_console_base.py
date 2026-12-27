@@ -5,6 +5,7 @@ openpyxl paints the static Calm Precision workbench; COM injector adds VBA and s
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -205,8 +206,8 @@ def main() -> None:
     ws.sheet_properties.tabColor = PRIMARY
 
     widths = {
-        "A": 2.2, "B": 1.8, "C": 25, "D": 14, "E": 14, "F": 12, "G": 12,
-        "H": 12, "I": 12, "J": 12, "K": 13, "L": 13, "M": 1.8,
+        "A": 2.2, "B": 1.8, "C": 25, "D": 14, "E": 14, "F": 13, "G": 13,
+        "H": 13, "I": 13, "J": 13, "K": 15.5, "L": 15.5, "M": 1.8,
     }
     for col, w in widths.items():
         ws.column_dimensions[col].width = w
@@ -295,10 +296,11 @@ def main() -> None:
     edge_border(ws, "G23:G25", right=THIN_EDGE)
 
     put(ws, "H23:J23", "粘贴 EBOM  ·  可选", font=Font(name=FONT, size=10.5, bold=True, color=TEXT),
-        align=align("left", "center"))
+        align=align("left", "center", indent=1))
     put(ws, "H24:J24", "粘到「粘贴EBOM」A1 起（或保留表头粘 A4）", font=f_section_sub,
-        align=align("left", "center"))
-    put(ws, "H25:J25", "未载入  ·  自动识别 A型/B型，保留可多次复用", font=f_hint, align=align("left", "center"))
+        align=align("left", "center", indent=1))
+    put(ws, "H25:J25", "未载入  ·  自动识别 A型/B型，保留可多次复用", font=f_hint,
+        align=align("left", "center", indent=1))
 
     # ---- Card 03: 项目、初始看板与生成 (Rows 28-38) ----
     style_cells(ws, "B28:M38", bg=WHITE)
@@ -338,10 +340,11 @@ def main() -> None:
 
     style_cells(ws, "E35:L35", bg=WHITE)
     ws.merge_cells("C36:D37")
-    put(ws, "E36:L37", "○  等待导入  ·  先选择或粘贴线表，并在上方填写 W1 / W2 / W3 完整初始看板", bg=ALT,
-        font=Font(name=FONT, size=10, color=SECOND), align=align("left", "center", indent=1), merge=False)
-    box_border(ws, "E36:L37", THIN_EDGE)
-    ws.merge_cells("E36:L37")
+    put(ws, "E36:J37", "○  等待导入  ·  先选择或粘贴线表，并填好初始看板（右侧「矩阵MBOM转PLMMBOM」仅手动点击执行）", bg=ALT,
+        font=Font(name=FONT, size=9.5, color=SECOND), align=align("left", "center", indent=1, wrap=True), merge=False)
+    box_border(ws, "E36:J37", THIN_EDGE)
+    ws.merge_cells("E36:J37")
+    ws.merge_cells("K36:L37")
 
     # ---- Card 04: 核对摘要 (Rows 40-45) ----
     style_cells(ws, "B40:M45", bg=WHITE)
@@ -363,8 +366,9 @@ def main() -> None:
     box_border(ws, "B47:M51")
     put(ws, "C47:E47", "05  作者主页与开源信息", font=Font(name=FONT, size=11.5, bold=True, color=PRIMARY),
         align=align("left", "center"))
-    put(ws, "F47:L47", "GNU GPL-3.0 开源协议  ·  欢迎反馈与共建（版本记录见「版本日志」工作表）",
+    put(ws, "F47:J47", "GNU GPL-3.0 开源协议  ·  版本记录见「版本日志」",
         font=f_hint, align=align("right", "center"))
+    ws.merge_cells("K47:L47")
     edge_border(ws, "C47:L47", bottom=THIN_EDGE)
 
     meta_rows = [
@@ -530,7 +534,41 @@ def main() -> None:
             cell.alignment = align("left", "center")
     ws_eb.freeze_panes = "A4"
 
-    # ---- Sheet 4: 版本日志（100% 对标 导通表排序重写V4.6.xlsm 的「更新日志」样式）----
+    # ---- Sheet 4: MBOM（未生成前也默认展示标准 43 列表头与使用引导）----
+    rules_path = Path(os.environ.get("W2M_RULES_JSON") or (Path(__file__).resolve().parent.parent.parent / "config" / "business_rules.json"))
+    rules_json = json.loads(rules_path.read_text(encoding="utf-8"))
+    mbom_cols = list(rules_json.get("mbom_output", {}).get("columns") or [])
+    mbom_widths = dict(rules_json.get("mbom_output", {}).get("column_widths") or {})
+    ws_mbom = wb.create_sheet("MBOM")
+    ws_mbom.sheet_view.showGridLines = True
+    ws_mbom.sheet_properties.tabColor = PRIMARY
+    ws_mbom.row_dimensions[1].height = 30
+    ws_mbom.row_dimensions[2].height = 28
+    for c_idx, col_name in enumerate(mbom_cols, 1):
+        cell = ws_mbom.cell(1, c_idx, col_name)
+        cell.fill = fill(PRIMARY)
+        cell.font = Font(name=FONT, size=10, bold=True, color=WHITE)
+        cell.alignment = align("center", "center", wrap=True)
+        cell.border = Border(left=STRONG_EDGE, right=STRONG_EDGE, top=STRONG_EDGE, bottom=STRONG_EDGE)
+        ws_mbom.column_dimensions[get_column_letter(c_idx)].width = float(mbom_widths.get(col_name, 12))
+    put(
+        ws_mbom,
+        f"A2:{get_column_letter(len(mbom_cols))}2",
+        "尚未生成 MBOM — 请返回「操作台」选择/粘贴线表并填写 W1/W2/W3 初始看板后点击「生成 MBOM」自动填充正式结果；也可直接在本表 A1 粘贴已有矩阵 MBOM（AR 列起放配置列，标记 X/x/1）后点击「矩阵MBOM转PLMMBOM」。",
+        bg=SOFT,
+        font=Font(name=FONT, size=9.5, italic=True, color=SECOND),
+        align=align("left", "center", indent=1),
+    )
+    box_border(ws_mbom, f"A2:{get_column_letter(len(mbom_cols))}2", THIN_EDGE)
+    ws_mbom.freeze_panes = "A2"
+    ws_mbom.page_setup.orientation = ws_mbom.ORIENTATION_LANDSCAPE
+    ws_mbom.page_setup.paperSize = ws_mbom.PAPERSIZE_A3
+    ws_mbom.page_setup.scale = 65
+    ws_mbom.sheet_properties.pageSetUpPr.fitToPage = False
+    ws_mbom.print_title_rows = "1:1"
+    ws_mbom.print_area = f"A1:{get_column_letter(len(mbom_cols))}2"
+
+    # ---- Sheet 5: 版本日志（100% 对标 导通表排序重写V4.6.xlsm 的「更新日志」样式）----
     ws_cl = wb.create_sheet("版本日志")
     ws_cl.sheet_view.showGridLines = False
     ws_cl.sheet_properties.tabColor = STRONG
@@ -586,7 +624,7 @@ def main() -> None:
         cell.border = Border(left=STRONG_EDGE, right=STRONG_EDGE, top=STRONG_EDGE, bottom=STRONG_EDGE)
     ws_cl.row_dimensions[10].height = 24
 
-    changelog_file = Path(__file__).resolve().parent.parent.parent / "CHANGELOG.md"
+    changelog_file = Path(os.environ.get("W2M_CHANGELOG_MD") or (Path(__file__).resolve().parent.parent.parent / "CHANGELOG.md"))
     records = _parse_changelog(changelog_file)
     for idx, (ver, dt, theme, details) in enumerate(records):
         r = 11 + idx

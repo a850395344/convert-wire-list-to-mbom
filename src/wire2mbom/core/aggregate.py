@@ -11,6 +11,7 @@ NULL = "-"
 
 
 def aggregate(rows: list[dict], rules: dict) -> list[dict]:
+    """按配置键聚合纯导线行（跳过 _dup 重复副本与辅料行），返回物料汇总列表。"""
     keys = list(rules.get("aggregation", {}).get("keys")
                 or ["材料名称", "规格", "颜色", "下料长度_绞合后", "端子1", "端子2"])
     buckets: "collections.OrderedDict[tuple, dict]" = collections.OrderedDict()

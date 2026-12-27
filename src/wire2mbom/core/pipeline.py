@@ -12,7 +12,7 @@ from pathlib import Path
 from ..config import loader
 from .aggregate import aggregate
 from .coding import KanbanCoder
-from .ebom import enrich_rows
+from .ebom import enrich_rows, insert_aux_rows
 from .export import export_mbom
 from .models import ConvertResult, Issue
 from .reader import ReaderError, WireListReader
@@ -40,6 +40,7 @@ class Pipeline:
     def run(self, src_path: str | Path, out_path: str | Path | None = None,
             progress=None, sheet: int | str | None = None,
             overrides: dict | None = None) -> ConvertResult:
+        """执行完整转换流水线（纯导线校验/汇总后按需插入 EBOM 辅料独立行并导出 Excel）。"""
         t0 = time.perf_counter()
         src_path = str(src_path)
         result = ConvertResult(src_path=src_path, template_id=self.template.get("id", ""))
@@ -88,11 +89,14 @@ class Pipeline:
             step(80, "源数据缺项统计…")
             stats["source_gaps"] = _source_gaps(rows, self.rules, self.points)
 
-            result.rows = rows
-            result.stats = stats
             result.issues = list(kanban_issues)
             result.issues.extend(validate(meta, records, rows, self.rules, self.template, self.points))
             result.trace = _trace(rows)
+            if self.ebom is not None:
+                rows, aux_cnt = insert_aux_rows(rows, self.rules, self.ebom, self.points)
+                stats["aux_rows"] = aux_cnt
+            result.rows = rows
+            result.stats = stats
             log.info("校验：错误 %d、警告 %d", len(result.errors), len(result.warnings))
 
             if out_path:

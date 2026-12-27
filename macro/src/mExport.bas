@@ -241,37 +241,42 @@ Public Function EX_Render(ByVal result As Object) As Object
     prevCat = ""
     prevGrp = Empty
     ordinal = 0
+    Dim isAuxRow As Boolean
     For i = 1 To rows.Count
         Set rowObj = rows(i)
-        grp = TR_GroupKey(rowObj, rules)
-        If IsArray(grp) Then
-            cat = EX_Txt(grp(LBound(grp)))
-        Else
-            matText = ""
-            If rowObj.Exists("材料名称") Then matText = EX_Txt(rowObj("材料名称"))
-            cat = EX_Txt(RL_Category(matText, rules))
-        End If
+        isAuxRow = False
+        If rowObj.Exists("_is_aux") Then isAuxRow = Truthy(rowObj("_is_aux"))
+        If Not isAuxRow Then
+            grp = TR_GroupKey(rowObj, rules)
+            If IsArray(grp) Then
+                cat = EX_Txt(grp(LBound(grp)))
+            Else
+                matText = ""
+                If rowObj.Exists("材料名称") Then matText = EX_Txt(rowObj("材料名称"))
+                cat = EX_Txt(RL_Category(matText, rules))
+            End If
 
-        newSep = False
-        If prevCatSet Then
-            If StrComp(cat, prevCat, vbBinaryCompare) <> 0 Then newSep = True
-        End If
-        If (Not newSep) And IsArray(grp) And IsArray(prevGrp) Then
-            If CmpVariant(grp, prevGrp) <> 0 Then newSep = True
-        End If
+            newSep = False
+            If prevCatSet Then
+                If StrComp(cat, prevCat, vbBinaryCompare) <> 0 Then newSep = True
+            End If
+            If (Not newSep) And IsArray(grp) And IsArray(prevGrp) Then
+                If CmpVariant(grp, prevGrp) <> 0 Then newSep = True
+            End If
 
-        If newSep Then
-            r = r + 1
-            For j = 1 To ncol
-                buf(r, j) = "-"
-            Next j
-            buf(r, dateCol) = dateText
-            sepFlags(r) = True
-        End If
+            If newSep Then
+                r = r + 1
+                For j = 1 To ncol
+                    buf(r, j) = "-"
+                Next j
+                buf(r, dateCol) = dateText
+                sepFlags(r) = True
+            End If
 
-        prevCat = cat
-        prevCatSet = True
-        If IsArray(grp) Then prevGrp = grp
+            prevCat = cat
+            prevCatSet = True
+            If IsArray(grp) Then prevGrp = grp
+        End If
 
         r = r + 1
         For j = 1 To nFixed
@@ -280,6 +285,9 @@ Public Function EX_Render(ByVal result As Object) As Object
             If rowObj.Exists(keyName) Then
                 valueText = EX_Txt(rowObj(keyName))
                 If Len(valueText) = 0 Then valueText = "-"
+            End If
+            If keyName = "材料名称" And (Not isAuxRow) Then
+                valueText = RL_DisplayMaterialName(valueText, rules)
             End If
             buf(r, j) = valueText
         Next j
@@ -1025,16 +1033,26 @@ Private Sub EX_BuildMissing(ByVal ws As Worksheet, ByVal cfg As Object, ByVal co
     Dim colName As String, txt As String, reason As String
     Dim rowObj As Object
 
+    Dim isAux As Boolean
     Set reasons = cfg("missing_reasons")
-    total = rows.Count
+    total = 0
+    For Each rowObj In rows
+        isAux = False
+        If rowObj.Exists("_is_aux") Then isAux = Truthy(rowObj("_is_aux"))
+        If Not isAux Then total = total + 1
+    Next rowObj
     ReDim data(1 To nFixed, 1 To 4)
     For i = 1 To nFixed
         colName = CStr(cols(LBound(cols) + i - 1))
         filled = 0
         For Each rowObj In rows
-            If rowObj.Exists(colName) Then
-                txt = EX_Txt(rowObj(colName))
-                If Len(txt) > 0 And txt <> "-" Then filled = filled + 1
+            isAux = False
+            If rowObj.Exists("_is_aux") Then isAux = Truthy(rowObj("_is_aux"))
+            If Not isAux Then
+                If rowObj.Exists(colName) Then
+                    txt = EX_Txt(rowObj(colName))
+                    If Len(txt) > 0 And txt <> "-" Then filled = filled + 1
+                End If
             End If
         Next rowObj
         data(i, 1) = colName
@@ -1310,8 +1328,8 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
     EX_KV lines, "压接点识别", "该端孔位 ∈ {R,L} → 标号即焊点代号；两端都 R/L = 过桥线，代号与方向用 & 连接"
     EX_KV lines, "合压端子", "连接器端同 (护套+孔位+端子) 多根：保留真实端子型号与 Jetty 码（不写 siehe），" & _
             "合压单线同组共用看板2（本次识别 端子1侧 " & CStr(c1) & " 处、端子2侧 " & CStr(c2) & " 处）"
-    EX_KV lines, "下料长度", "绞合后 = 回路表净长度；不厂内绞合时绞前=绞后；厂内绞合（绞合线非空）绞前留 '-' 待 ME"
-    EX_KV lines, "材料名称", "按项目词表归类：单线/压接线/双绞线TW/双绞压接线TW/屏蔽线MC/屏蔽层引线/天线/铝线/气囊总成"
+    EX_KV lines, "下料长度", "绞合后 = 回路表净长度；普通非绞合线绞前填 '-'；双绞线（非总成不开线）与气囊总成绞前填「需要ME验证后填写」"
+    EX_KV lines, "材料名称", "导出显示：单线/压接线/搭铁线统一写「电线」，双绞线直写编号（如 TW138），屏蔽/铝线/天线/气囊保留原名；EBOM 辅料独立成行（端子/收缩管/胶带）"
     If nVar > 0 Then
         EX_KV lines, "配置列", CStr(nVar) & " 个配置：" & vNames
     Else
@@ -1331,7 +1349,7 @@ Private Sub EX_BuildNotes(ByVal ws As Worksheet, ByVal rules As Object, ByVal re
             "同一回路号可在多个配置组重复，每段只保留该组配置的 X；" & _
             "物料汇总/下料按回路号去重。屏蔽线按 MC；天线按备注总成；气囊/铝线按客户号"
     EX_KV lines, "看板分级规则", "全导线给看板1（同回路共用）；纯单线仅看板1；合压单线/纯双绞线/搭铁单线与纯并头搭铁/" & _
-            "单焊点压接线/屏蔽线/铝线/天线/气囊给看板2；过桥多焊点压接线、双绞压接线、压接搭铁线给看板3" & _
+            "单焊点压接线/单焊点压接搭铁线/屏蔽线/铝线/天线/气囊给看板2；过桥多焊点压接线、双绞压接线、多焊点/过桥压接搭铁线给看板3" & _
             "（2焊点过桥取线多侧SP连同过桥线给看板2、少侧留 '-'；≥3焊点外端SP连各自过桥给看板2、中间枢纽SP留 '-'；TW按对给看板2，同组合跨配置复用，与线径无关）"
     EX_KV lines, "过桥线处理", "两端都是压接点的过桥线：不拆端、不单独成组，作为大组里的普通一行；" & _
             "焊点代号/方向保留 A&B 写法，随大组配置集合一起复制"

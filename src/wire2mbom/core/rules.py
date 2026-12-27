@@ -89,6 +89,20 @@ def category(mat: str, rules: dict) -> str:
     return mat
 
 
+def display_material_name(mat: str, rules: dict) -> str:
+    """MBOM 导出时的材料名称展示：单线/压接/搭铁统一为「电线」，双绞去掉前缀直写编号，其余保留原名。"""
+    s = str(mat or "").strip()
+    if not s or s == NULL:
+        return NULL
+    cat = category(s, rules)
+    if cat in ("单线", "压接线", "搭铁单线", "压接搭铁线", "并头搭铁线"):
+        return "电线"
+    if cat in ("双绞线", "双绞压接线"):
+        rest = s[len(cat):].strip()
+        return rest if rest else "电线"
+    return s
+
+
 def weld_categories(rules: dict) -> set[str]:
     return set(rules.get("weld_categories", ["压接线", "双绞压接线", "屏蔽层引线"]))
 

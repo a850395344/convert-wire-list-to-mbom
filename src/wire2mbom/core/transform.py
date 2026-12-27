@@ -21,6 +21,19 @@ from .rules import (cfg_text, classify_material, color_cn, gauge_txt, is_rl,
 from .ground import apply_ground_grouping
 
 NULL = "-"
+ME_VERIFY_PRE_LEN = "需要ME验证后填写"
+ASSEMBLY_NO_CUT_TAG = "总成，不开线"
+
+
+def _format_assembly_note(note_raw: str, is_assembly: bool) -> str:
+    s = str(note_raw or "").strip()
+    if not is_assembly:
+        return s or NULL
+    if not s or s == NULL:
+        return ASSEMBLY_NO_CUT_TAG
+    if "不开线" in s:
+        return s
+    return s + "；" + ASSEMBLY_NO_CUT_TAG
 
 
 def _tw_sort_key(tw) -> tuple:
@@ -629,6 +642,18 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
                     shield_mc = shield_press[part]
                     break
 
+        note_raw = str(f.get("备注") or "")
+        is_assembly_no_cut = (
+            cat_mat in ("气囊总成", "天线")
+            or ("总成" in note_raw)
+            or ("不开线" in note_raw)
+        )
+        if cat_mat == "气囊总成" or (cat_mat in ("双绞线", "双绞压接线") and not is_assembly_no_cut):
+            pre_len = ME_VERIFY_PRE_LEN
+        else:
+            pre_len = NULL
+        row_note = _format_assembly_note(note_raw, is_assembly_no_cut)
+
         row = {
             "车型": meta.get("车型") or NULL,
             "版本": meta.get("版本") or NULL,
@@ -643,7 +668,7 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
             "客户号Jetty码": NULL,
             "规格": gauge_txt(f.get("线径"), rules),
             "颜色": color_cn(f.get("颜色"), rules),
-            "下料长度_绞合前": NULL if tw else (net if net_num is not None else NULL),
+            "下料长度_绞合前": pre_len,
             "下料长度_绞合后": net if net_num is not None else NULL,
             "用量": NULL,
             "单位": "mm",
@@ -667,7 +692,7 @@ def build_rows(meta: dict, variants: list[str], records: list[WireRecord],
             "孔位2": f.get("右孔位") or NULL,
             "送料工序": NULL,
             "lose率": NULL,
-            "备注": f.get("备注") or NULL,
+            "备注": row_note,
             "_tw": tw,
             "_shield_mc": shield_mc,
             "_src": rec.src_row,

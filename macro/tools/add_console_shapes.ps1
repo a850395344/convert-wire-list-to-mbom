@@ -7,7 +7,7 @@ $wb = $null
 try {
     $wb = $xl.Workbooks.Open($WorkbookPath, 0, $false)
     $ws = $wb.Worksheets.Item(1)
-    foreach ($old in @('btnPickWirelist','btnPickEbom','btnPickPoints','btnClearSelections','btnGenerateMbom','btnDownloadPointsTpl','btnChangelog','btnPasteWirelist','btnPasteEbom')) {
+    foreach ($old in @('btnPickWirelist','btnPickEbom','btnPickPoints','btnClearSelections','btnGenerateMbom','btnExtractByConfig','btnCheckUpdate','btnDownloadPointsTpl','btnChangelog','btnPasteWirelist','btnPasteEbom')) {
         for ($i = $ws.Shapes.Count; $i -ge 1; $i--) {
             $sh = $ws.Shapes.Item($i)
             if ($sh.Name -eq $old) { $sh.Delete() }
@@ -17,7 +17,7 @@ try {
         $rng = $ws.Range($addr)
         $w = [double]$width
         $h = [double]$height
-        if ($rightAlign) { $left = [double]$rng.Left + [double]$rng.Width - $w - 2.0 }
+        if ($rightAlign) { $left = [double]$rng.Left + [double]$rng.Width - $w - 4.0 }
         else { $left = [double]$rng.Left + ([double]$rng.Width - $w) / 2.0 }
         $top = [double]$rng.Top + ([double]$rng.Height - $h) / 2.0
         $shape = $ws.Shapes.AddShape(5, $left, $top, $w, $h)
@@ -58,19 +58,23 @@ try {
     $capPasteWire = TextOf @(0x7C98,0x8D34,0x7EBF,0x8868,0x5E76,0x751F,0x6210)
     $capPasteEbom = (TextOf @(0x7C98,0x8D34)) + ' EBOM'
     $capGenerate  = (TextOf @(0x751F,0x6210)) + ' MBOM'
+    $capExtract   = (TextOf @(0x77E9,0x9635)) + 'MBOM' + (TextOf @(0x8F6C)) + 'PLMMBOM'
+    $capUpdate    = TextOf @(0x68C0,0x67E5,0x66F4,0x65B0)
 
     # 3-tier button hierarchy:
     # Tier 1 (Solid Primary): btnGenerateMbom
     # Tier 2 (Soft Teal Highlighted Secondary): btnPickWirelist, btnPasteWirelist
     # Tier 3 (Clean White Outlined Secondary): btnPickEbom, btnPickPoints, btnDownloadPointsTpl, btnPasteEbom, btnClearSelections
-    Add-Button 'btnClearSelections'   $capClear     'K6:L6'   82.0  20.0 $whiteFill   1 $strongLine  0.75 $secondaryText  9.0  $false 'W2M_ClearSelections'   $true
-    Add-Button 'btnPickWirelist'      $capWire      'K8:L10'  136.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    10.0 $true  'W2M_PickWirelist'      $false
-    Add-Button 'btnPickEbom'          $capEbom      'K12:L14' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PickEbom'          $false
-    Add-Button 'btnDownloadPointsTpl' $capPointsTpl 'I16:J18' 124.0 28.0 $whiteFill   1 $strongLine  0.75 $secondaryText  9.5  $false 'W2M_DownloadPointsTpl' $false
-    Add-Button 'btnPickPoints'        $capPoints    'K16:L18' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PickPoints'        $false
-    Add-Button 'btnPasteWirelist'     $capPasteWire 'F23:G25' 136.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    10.0 $true  'W2M_PasteWirelist'     $false
-    Add-Button 'btnPasteEbom'         $capPasteEbom 'K23:L25' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PasteEbom'         $false
-    Add-Button 'btnGenerateMbom'      $capGenerate  'C36:D37' 216.0 36.0 $primaryFill 0 0            0.0  $whiteFill      13.5 $true  'W2M_Generate'          $false
+    Add-Button 'btnClearSelections'   $capClear     'K6:L6'   86.0  19.0 $whiteFill   1 $strongLine  0.75 $secondaryText  9.0  $false 'W2M_ClearSelections'       $true
+    Add-Button 'btnPickWirelist'      $capWire      'K8:L10'  136.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    10.0 $true  'W2M_PickWirelist'          $false
+    Add-Button 'btnPickEbom'          $capEbom      'K12:L14' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PickEbom'              $false
+    Add-Button 'btnDownloadPointsTpl' $capPointsTpl 'I16:J18' 116.0 28.0 $whiteFill   1 $strongLine  0.75 $secondaryText  9.5  $false 'W2M_DownloadPointsTpl'     $false
+    Add-Button 'btnPickPoints'        $capPoints    'K16:L18' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PickPoints'            $false
+    Add-Button 'btnPasteWirelist'     $capPasteWire 'F23:G25' 118.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    9.5  $true  'W2M_PasteWirelist'         $false
+    Add-Button 'btnPasteEbom'         $capPasteEbom 'K23:L25' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PasteEbom'             $false
+    Add-Button 'btnGenerateMbom'      $capGenerate  'C36:D37' 200.0 36.0 $primaryFill 0 0            0.0  $whiteFill      13.5 $true  'W2M_Generate'              $false
+    Add-Button 'btnExtractByConfig'   $capExtract   'K36:L37' 154.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    9.0  $true  'W2M_MatrixMbomToPlmMbom'   $false
+    Add-Button 'btnCheckUpdate'       $capUpdate    'K47:L47' 86.0  19.0 $whiteFill   1 $strongLine  0.75 $primaryText    9.0  $false 'W2M_CheckUpdate'           $true
 
     $wb.Save()
     Write-Output ('shapes=' + $ws.Shapes.Count)

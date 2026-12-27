@@ -528,3 +528,22 @@ Private Function RL_MatchRule(ByVal rec As Object, ByVal rule As Object, ByVal h
     End If
     RL_MatchRule = True
 End Function
+
+' MBOM 导出时的材料名称展示：单线/压接/搭铁统一为「电线」，双绞去掉前缀直写编号，其余保留原名。
+Public Function RL_DisplayMaterialName(ByVal mat As String, Optional ByVal rulesObj As Object = Nothing) As String
+    Dim s As String, cat As String, rest As String
+    s = RL_Strip(mat)
+    If Len(s) = 0 Or s = "-" Then
+        RL_DisplayMaterialName = "-"
+        Exit Function
+    End If
+    cat = RL_Category(s, rulesObj)
+    If cat = "单线" Or cat = "压接线" Or cat = "搭铁单线" Or cat = "压接搭铁线" Or cat = "并头搭铁线" Then
+        RL_DisplayMaterialName = "电线"
+    ElseIf cat = "双绞线" Or cat = "双绞压接线" Then
+        rest = RL_Strip(Mid$(s, Len(cat) + 1))
+        If Len(rest) > 0 Then RL_DisplayMaterialName = rest Else RL_DisplayMaterialName = "电线"
+    Else
+        RL_DisplayMaterialName = s
+    End If
+End Function
