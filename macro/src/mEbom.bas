@@ -396,7 +396,10 @@ Private Function EB_SignalValue(ByVal v As Variant) As Boolean
     If t = vbBoolean Then Exit Function
     If t = vbDouble Or t = vbSingle Or t = vbCurrency Or t = vbDecimal _
        Or t = vbLong Or t = vbInteger Or t = vbByte Or t = 20 Then
+        On Error Resume Next
         EB_SignalValue = (CDbl(v) > 0#)
+        If Err.Number <> 0 Then Err.Clear: EB_SignalValue = False
+        On Error GoTo 0
         Exit Function
     End If
     s = UCase$(EB_SafeText(v))
@@ -477,8 +480,10 @@ Private Function EB_PromptSheet(ByVal wb As Object, ByVal fileName As String, By
             Exit Function
         End If
         If EB_IsAsciiDigits(ans) Then
-            idx = CLng(val(ans))
-            If idx >= 1 And idx <= nSheets Then
+            Dim dvIdx As Double
+            dvIdx = val(ans)
+            If dvIdx >= 1# And dvIdx <= CDbl(nSheets) And dvIdx = Fix(dvIdx) Then
+                idx = CLng(dvIdx)
                 Application.ScreenUpdating = oldScr
                 EB_PromptSheet = idx
                 Exit Function

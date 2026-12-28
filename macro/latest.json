@@ -1,10 +1,10 @@
 {
-  "macro_version": "1.1.6",
-  "core_version": "1.1.6",
+  "macro_version": "1.1.8",
+  "core_version": "1.1.8",
   "release_date": "2026-12-28",
-  "summary": "1) 「矩阵MBOM转PLMMBOM」更名为「矩阵MBOM转横版MBOM」；2) 项目名称统一为 Loop Sheet-to-MBOM Conversion Project，宏文件名为 回路表转MBOM_v1.1.6.xlsm；3) 气囊总成改为与双绞线一致按绞合线 TW 列分组并分别分配 W2 看板（不再全并入一个看板）。",
-  "download_gitee": "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases/download/v1.1.6/%E5%9B%9E%E8%B7%AF%E8%A1%A8%E8%BD%ACMBOM_v1.1.6.xlsm",
-  "download_github": "https://github.com/a850395344/convert-wire-list-to-mbom/releases/download/v1.1.6/MBOM_v1.1.6.xlsm",
+  "summary": "全量排查 17 个 VBA 模块同类溢出/异常隐患：MBOM 导出改为 1000 行分块直接写入（减半峰值内存），加固行高 409pt 上限、除零防护、多工作表序号输入防 CLng 溢出、CDbl 异常防护与版本号比较防溢出。",
+  "download_gitee": "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases/download/v1.1.8/%E5%9B%9E%E8%B7%AF%E8%A1%A8%E8%BD%ACMBOM_v1.1.8.xlsm",
+  "download_github": "https://github.com/a850395344/convert-wire-list-to-mbom/releases/download/v1.1.8/MBOM_v1.1.8.xlsm",
   "release_page_gitee": "https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases",
   "release_page_github": "https://github.com/a850395344/convert-wire-list-to-mbom/releases",
   "min_bytes": 200000

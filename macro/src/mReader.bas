@@ -404,8 +404,10 @@ Private Function RD_PromptSheet(ByRef names() As String, ByVal nSheets As Long, 
             Exit Function
         End If
         If RD_IsAsciiDigits(ans) Then
-            idx = CLng(Val(ans))
-            If idx >= 1 And idx <= nSheets Then
+            Dim dvRdIdx As Double
+            dvRdIdx = Val(ans)
+            If dvRdIdx >= 1# And dvRdIdx <= CDbl(nSheets) And dvRdIdx = Fix(dvRdIdx) Then
+                idx = CLng(dvRdIdx)
                 Application.ScreenUpdating = oldScr
                 RD_PromptSheet = idx - 1
                 Exit Function

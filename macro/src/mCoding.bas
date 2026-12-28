@@ -36,7 +36,13 @@ Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Option
     state.Add "area", KC_TextOr(kanban, "area_default", "1")
     startSeq = 1
     If kanban.Exists("seq_start") Then
-        If Not IsEmpty(kanban("seq_start")) And Not IsNull(kanban("seq_start")) Then startSeq = CLng(kanban("seq_start"))
+        If Not IsEmpty(kanban("seq_start")) And Not IsNull(kanban("seq_start")) Then
+            If IsNumeric(kanban("seq_start")) Then
+                Dim dvSeq As Double
+                dvSeq = CDbl(kanban("seq_start"))
+                If dvSeq >= 0# And dvSeq <= 2147483647# Then startSeq = CLng(dvSeq)
+            End If
+        End If
     End If
     state.Add "start", startSeq
     state.Add "pattern", KC_TextOr(kanban, "code_pattern", "W{level}{project}{area}{seq:05d}")

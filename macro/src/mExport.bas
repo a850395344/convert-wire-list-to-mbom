@@ -312,18 +312,9 @@ Public Function EX_Render(ByVal result As Object) As Object
     Next i
     lastRow = r
 
-    failAt = "整理写入数组"
-    ReDim finalArr(1 To lastRow, 1 To ncol)
-    For r = 1 To lastRow
-        For j = 1 To ncol
-            finalArr(r, j) = buf(r, j)
-        Next j
-    Next r
-
     failAt = "写入结果页"
-    ' 先整区文本格式（防科学计数法/前导零/公式误解析），再一次写入
-    ws.Range("A1").Resize(lastRow, ncol).NumberFormat = "@"
-    ws.Range("A1").Resize(lastRow, ncol).Value2 = finalArr
+    ' 先整区文本格式（防科学计数法/前导零/公式误解析），再按 1000 行分块直接写入 buf（减半峰值内存，防 32 位溢出）
+    EX_WriteMatrixChunked ws, buf, lastRow, ncol, 1000&
 
     failAt = "设置结果页样式"
     EX_StyleResult ws, lastRow, ncol, nFixed, cols, widths, varNames, buf, sepFlags, bandFlags, dateCol
@@ -668,6 +659,7 @@ Private Function EX_CountLines(ByVal s As String, ByVal capacity As Double) As L
         If d <= 0# Then
             n = 1
         Else
+            If capacity <= 0# Then capacity = 1#
             n = CLng(Int(d / capacity))
             If CDbl(n) * capacity < d Then n = n + 1
             If n < 1 Then n = 1
@@ -683,8 +675,31 @@ Private Function EX_WrappedHeight(ByVal s As String, ByVal colWidth As Double, B
     lines = EX_CountLines(s, colWidth)
     h = CDbl(lines) * 15.5# + 6#
     If h < minHeight Then h = minHeight
+    If h > 409# Then h = 409#   ' Excel 行高硬上限 409pt
     EX_WrappedHeight = h
 End Function
+
+' 分块写入二维数组（每块 1000 行），规避 32 位 Excel/WPS 大数组一次性 Value2 触发溢出/内存不足
+Private Sub EX_WriteMatrixChunked(ByVal ws As Worksheet, ByRef arr As Variant, ByVal totalRows As Long, ByVal nCols As Long, Optional ByVal chunkSize As Long = 1000&)
+    Dim rStart As Long, rEnd As Long, nChunk As Long, r As Long, c As Long
+    Dim chunk() As Variant
+    If totalRows <= 0 Or nCols <= 0 Then Exit Sub
+    ws.Range(ws.Cells(1, 1), ws.Cells(totalRows, nCols)).NumberFormat = "@"
+    rStart = 1
+    Do While rStart <= totalRows
+        rEnd = rStart + chunkSize - 1
+        If rEnd > totalRows Then rEnd = totalRows
+        nChunk = rEnd - rStart + 1
+        ReDim chunk(1 To nChunk, 1 To nCols)
+        For r = 1 To nChunk
+            For c = 1 To nCols
+                chunk(r, c) = arr(rStart + r - 1, c)
+            Next c
+        Next r
+        ws.Cells(rStart, 1).Resize(nChunk, nCols).Value2 = chunk
+        rStart = rEnd + 1
+    Loop
+End Sub
 
 ' =====================================================================
 ' 结果页配色与版式（Calm Precision）
@@ -894,11 +909,13 @@ Private Sub EX_AuxPage(ByVal ws As Worksheet, ByVal title As String, ByVal title
         .VerticalAlignment = EX_XL_VALIGN_CENTER
         .WrapText = True
     End With
+    If titleSize <= 0# Then titleSize = 11#
     cap = totalWidth * 10# / titleSize
     If cap < 1# Then cap = 1#
     lines = EX_CountLines(title, cap)
     needH = CDbl(lines) * (titleSize * 1.4) + 8#
     If needH < 28# Then needH = 28#
+    If needH > 409# Then needH = 409#
     ws.Rows(1).RowHeight = needH
     ws.Rows(2).RowHeight = 8#
 

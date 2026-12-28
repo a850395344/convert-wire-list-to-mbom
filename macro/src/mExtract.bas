@@ -521,11 +521,16 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
                     End If
                 End If
             Next r
-            If nonEmpty > 0 And posMarks > 0 And (CDbl(validMarks) / CDbl(nonEmpty)) >= 0.8 Then
-                cfgCols.Add col
-                cfgNames.Add hdr
+            ' 注意：VBA 的 And 不会短路求值，必须先判断 nonEmpty > 0 再做除法，否则全空/全"-"列会触发 0/0 溢出(6)！
+            If nonEmpty > 0 And posMarks > 0 Then
+                If (CDbl(validMarks) / CDbl(nonEmpty)) >= 0.8 Then
+                    cfgCols.Add col
+                    cfgNames.Add hdr
+                Else
+                    excludedCols.Add EXT_ColLetter(col) & ":" & hdr & "（非配置标记列）"
+                End If
             Else
-                excludedCols.Add EXT_ColLetter(col) & ":" & hdr & "（非配置标记列）"
+                excludedCols.Add EXT_ColLetter(col) & ":" & hdr & "（无有效配置标记）"
             End If
         End If
     Next col

@@ -61,7 +61,15 @@ Private Function UPD_LeadingInt(ByVal seg As String) As Long
             Exit For
         End If
     Next i
-    If Len(buf) > 0 Then UPD_LeadingInt = CLng(val(buf))
+    If Len(buf) > 0 Then
+        Dim dvSeg As Double
+        dvSeg = val(buf)
+        If dvSeg >= 0# And dvSeg <= 2147483647# Then
+            UPD_LeadingInt = CLng(dvSeg)
+        ElseIf dvSeg > 2147483647# Then
+            UPD_LeadingInt = 2147483647&
+        End If
+    End If
 End Function
 
 ' 创建 HTTP 请求对象（优先 WinHttp，兼容回退 MSXML2.ServerXMLHTTP.6.0）。

@@ -64,7 +64,7 @@
 
 ### 方式 A：直接下载成品 `.xlsm`（推荐现场与工艺使用）
 
-1. 前往 **[作者主页下载页](https://dream.learnpro.com.cn/project-mbom)** 或 **[GitHub](https://github.com/a850395344/convert-wire-list-to-mbom/releases) / [Gitee Releases](https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases)** 下载最新版 `回路表转MBOM_v1.1.6.xlsm`。
+1. 前往 **[作者主页下载页](https://dream.learnpro.com.cn/project-mbom)** 或 **[GitHub](https://github.com/a850395344/convert-wire-list-to-mbom/releases) / [Gitee Releases](https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases)** 下载最新版 `回路表转MBOM_v1.1.8.xlsm`。
 2. 用 **Microsoft Excel** 或 **WPS 表格** 打开（如提示启用宏，请选择启用）。
 3. 在「操作台」：
    - 点击 **选择线表…** 导入回路表（或将内容粘贴至 `粘贴线表`）；
@@ -81,7 +81,7 @@ pip install -r requirements.txt
 python -X utf8 macro\tools\build_release.py
 ```
 
-脚本会自动将 `config/*.json` 与版本号同步生成为 `macro/src/mConfig.bas`，绘制深藏青商务风格底表、预置 `MBOM` 43 列表头与「版本日志」，注入全部 17 个 VBA 模块与 10 个 Shape 按钮，最终输出 `macro/dist/回路表转MBOM_v1.1.6.xlsm`。
+脚本会自动将 `config/*.json` 与版本号同步生成为 `macro/src/mConfig.bas`，绘制深藏青商务风格底表、预置 `MBOM` 43 列表头与「版本日志」，注入全部 17 个 VBA 模块与 10 个 Shape 按钮，最终输出 `macro/dist/回路表转MBOM_v1.1.8.xlsm`。
 
 ---
 

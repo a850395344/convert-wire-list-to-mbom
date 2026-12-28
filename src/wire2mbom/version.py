@@ -3,8 +3,8 @@
 
 APP_NAME = "wire2mbom"
 APP_TITLE = "线表转 MBOM"
-__version__ = "1.1.6"
-__macro_version__ = "1.1.6"
+__version__ = "1.1.8"
+__macro_version__ = "1.1.8"
 
 
 def bump_version_decimal(ver: str) -> str:

@@ -1,5 +1,20 @@
 # 更新日志（版本日志）
 
+## Loop Sheet-to-MBOM Conversion Project v1.1.8 — 2026-12-28
+
+### 全库 VBA 同类溢出与边界隐患加固
+
+- **MBOM 结果页分块直接写入**（`mExport.bas`）：取消额外 `finalArr` 整表复制，直接按 **1000 行分块**从 `buf` 写入，减半峰值内存并防 32 位 Excel/WPS 溢出；
+- **除零与行高硬上限防护**（`mExport.bas`）：`EX_CountLines` 守卫 `capacity > 0`、`EX_StyleAuxSheet` 守卫 `titleSize > 0`，行高钳制在 Excel 硬上限 `409pt` 内；
+- **多表序号输入防 `CLng` 溢出**（`mReader.bas` / `mEbom.bas`）：手选工作表弹窗误输超长数字时先做 `Double` 范围校验再转 `CLng`；
+- **数值转换与配置边界防护**（`mEbom.bas` / `mCoding.bas` / `mUpdater.bas`）：`EB_SignalValue` 的 `CDbl` 增加异常捕获；`seq_start` 与 `UPD_LeadingInt` 先做数值及 `Long` 上限判断。
+
+## Loop Sheet-to-MBOM Conversion Project v1.1.7 — 2026-12-28
+
+### 修复「矩阵MBOM转横版MBOM」空配置列触发 0/0 溢出(6)
+
+- **修复 `mExtract.bas` 非短路 `And` 除零溢出**：当 AR 右侧存在带表头但数据全空/全 `"-"` 的额外列（如办公表第 48 列 `AV`）时，旧表达式 `nonEmpty > 0 And posMarks > 0 And (CDbl(validMarks) / CDbl(nonEmpty)) >= 0.8` 因 VBA `And` 不短路而执行 `0 / 0`，引发运行错误 `6（溢出）`；现改为嵌套 `If` 判断，安全剔除并记入【提取对账】「无有效配置标记」。
+
 ## Loop Sheet-to-MBOM Conversion Project v1.1.6 — 2026-12-28
 
 ### 品牌与按钮统一更名 · 气囊总成按绞合线 TW 分组与分看板
