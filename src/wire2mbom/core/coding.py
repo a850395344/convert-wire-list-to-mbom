@@ -411,8 +411,31 @@ class KanbanCoder:
                     for r in rs:
                         r["看板号2"] = w2
 
+            elif gcat == "气囊总成":
+                # 气囊总成与双绞线一致：按绞合线 TW 分别发 W2（W3='-'）；无 TW 时按当前组（客户号/备注）发 W2
+                need_w3 = ("3" in explicit) if explicit else False
+                tw_buckets: dict[str, list[dict]] = collections.OrderedDict()
+                other_ab: list[dict] = []
+                for r in rs:
+                    tw = str(r.get("_tw") or "").strip()
+                    if tw and tw != NULL:
+                        tw_buckets.setdefault(tw, []).append(r)
+                    else:
+                        other_ab.append(r)
+                w3 = self._code("3", g_cache) if need_w3 else NULL
+                for tw, trs in tw_buckets.items():
+                    w2 = self._code("2", "TW|%s|%s" % (tw, _member_sig(trs)))
+                    for r in trs:
+                        r["看板号2"] = w2
+                        r["看板号3"] = w3
+                if other_ab:
+                    w2 = self._code("2", g_cache)
+                    for r in other_ab:
+                        r["看板号2"] = w2
+                        r["看板号3"] = w3
+
             else:
-                # 搭铁单线 / 纯并头搭铁线 / 屏蔽线 / 屏蔽层引线 / 铝线 / 天线 / 气囊总成：整组 W2
+                # 搭铁单线 / 纯并头搭铁线 / 屏蔽线 / 屏蔽层引线 / 铝线 / 天线：整组 W2
                 need_w3 = ("3" in explicit) if explicit else False
                 w2 = self._code("2", g_cache)
                 w3 = self._code("3", g_cache) if need_w3 else NULL

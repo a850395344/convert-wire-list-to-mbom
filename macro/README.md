@@ -1,4 +1,4 @@
-# wire2mbom · 纯 VBA 表格宏源码说明（v1.1.4）
+# Loop Sheet-to-MBOM Conversion Project · 宏源码说明（v1.1.6）
 
 > **重要声明（2026-12-20）**：自 `v1.0.9 / v1.6.9` 起，**已停止维护并移除 Windows `.exe` 桌面版**，项目现**仅保留与维护本纯 VBA 表格宏版本（`.xlsm`）**，原生兼容 WPS 表格与 Microsoft Excel，运行时不依赖 Python、exe、外部 JSON 或联网。
 
@@ -15,7 +15,7 @@
 | `src/mTransform.bas` | 构造 43+N 列；双绞大组、普通压接大组（含过桥）、屏蔽 `MC***` 多跳连通合并；按配置回路集合拆组；合压保留真实端子；`_src` 去重标记 |
 | `src/mGround.bas` | 只认点位表的搭铁连通大组 |
 | `src/mEbom.bas` | 支持 A 型（横向矩阵）与 B 型（纵向堆叠）双格式 EBOM；多表手动选表；补全导线客户号/客户号Jetty、端子/雨塞 Jetty 与过桥 `&` 全量工艺，并生成辅料独立行 |
-| `src/mExtract.bas` | **矩阵MBOM转PLMMBOM**（原「按配置展开提取」）：识别 `X`/`x`/`1`、`F` 列半截前缀联动拼接、排除 AR+ 非配置列、跳过分隔/空行、漏标辅料告警、【提取对账】与可选拆表 |
+| `src/mExtract.bas` | **矩阵MBOM转横版MBOM**（原「按配置展开提取」）：识别 `X`/`x`/`1`、`F` 列半截前缀联动拼接、排除 AR+ 非配置列、跳过分隔/空行、漏标辅料告警、【提取对账】与可选拆表 |
 | `src/mUpdater.bas` | 在线版本检测与安全旁路下载（Gitee 首选 → GitHub 兜底，字节数与 `PK` 头双校验，失败回退 Release 页；仅手动触发） |
 | `src/mPoints.bas` | 压接/搭铁点位读取与 3 页标准点位表模板导出 |
 | `src/mCoding.bas` | W1/W2/W3 初始看板校验与十进制不溢出顺延、分级发码与过桥拓扑 `KC_AssignWeldSidesW2`（看板 4 固定 `-`） |
@@ -29,7 +29,7 @@
 | `tools/gen_config_vba.py` | JSON → `mConfig.bas`；非 GBK 字符使用 `ChrW` 保持 Unicode |
 | `tools/build_console_base.py` | 使用 openpyxl 绘制商务深藏青 `#1E3A5F` 操作台、粘贴线表/粘贴EBOM 双示例区、默认可见 43 列表头 `MBOM` 表及静态「版本日志」页签 |
 | `tools/inject_vba.ps1` / `add_console_shapes.ps1` | 经 Excel/WPS COM 注入 UTF-8 VBA 模块并添加 10 个原生 Shape 按钮绑定宏 |
-| `tools/build_release.py` | 一键全自动构建 `macro/dist/wire2mbom_macro_v1.1.4.xlsm` |
+| `tools/build_release.py` | 一键全自动构建 `macro/dist/回路表转MBOM_v1.1.6.xlsm` |
 | `tools/run_generate.ps1` / `run_named.ps1` | 自动化回归验收购用：通过 COM 调用 `W2M_TestGenerate` 或任意命名宏 |
 
 ## 操作台契约
@@ -51,7 +51,7 @@
   6. `btnPasteWirelist` → `W2M_PasteWirelist`（「粘贴线表并生成」）
   7. `btnPasteEbom` → `W2M_PasteEbom`（「粘贴 EBOM」）
   8. `btnGenerateMbom` → `W2M_Generate`（「生成 MBOM」）
-  9. `btnExtractByConfig` → `W2M_MatrixMbomToPlmMbom`（「矩阵MBOM转PLMMBOM」，保留 `W2M_ExtractByConfig` / `ExtractHeadersToEColumn` 兼容入口）
+  9. `btnExtractByConfig` → `W2M_MatrixMbomToHorizMbom`（「矩阵MBOM转横版MBOM」，保留 `W2M_ExtractByConfig` / `ExtractHeadersToEColumn` 兼容入口）
   10. `btnCheckUpdate` → `W2M_CheckUpdate`（「检查更新」）
 - 自动验收入口：`W2M_TestGenerate(src, ebom, points, projectName, refreshPreview)`（不弹文件框；日常操作直接点按钮即可）。
 
@@ -63,4 +63,4 @@
 python -X utf8 macro\tools\build_release.py
 ```
 
-构建完成后产出 `macro/dist/wire2mbom_macro_v1.1.4.xlsm`。
+构建完成后产出 `macro/dist/回路表转MBOM_v1.1.6.xlsm`。

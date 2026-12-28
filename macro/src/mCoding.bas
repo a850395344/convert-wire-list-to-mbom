@@ -288,8 +288,43 @@ Public Function KC_Assign(ByVal rows As Collection, ByVal meta As Object, Option
                 Next row
             End If
 
+        ElseIf gcat = "气囊总成" Then
+            ' 气囊总成与双绞线一致：按绞合线 TW 分别发 W2（W3='-'）；无 TW 时按当前组（客户号/备注）发 W2
+            Dim abTwBuckets As Object, abOther As Collection, abTw As String, abKey As Variant, abTrs As Collection
+            If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = False
+            If needW3 Then w3 = KC_Code(state, "3", gCache) Else w3 = "-"
+            Set abTwBuckets = NewDict()
+            Set abOther = New Collection
+            For Each row In rs
+                abTw = PyStrip(KC_RowStr(row, "_tw", ""))
+                If Len(abTw) > 0 And abTw <> "-" Then
+                    If Not abTwBuckets.Exists(abTw) Then
+                        Set abTrs = New Collection
+                        abTwBuckets.Add abTw, abTrs
+                    End If
+                    abTwBuckets(abTw).Add row
+                Else
+                    abOther.Add row
+                End If
+            Next row
+            For Each abKey In abTwBuckets.Keys
+                Set abTrs = abTwBuckets(CStr(abKey))
+                w2 = KC_Code(state, "2", "TW|" & CStr(abKey) & "|" & KC_MemberSig(abTrs))
+                For Each row In abTrs
+                    row("看板号2") = w2
+                    row("看板号3") = w3
+                Next row
+            Next abKey
+            If abOther.Count > 0 Then
+                w2 = KC_Code(state, "2", gCache)
+                For Each row In abOther
+                    row("看板号2") = w2
+                    row("看板号3") = w3
+                Next row
+            End If
+
         Else
-            ' 搭铁单线 / 纯并头搭铁线 / 屏蔽线 / 屏蔽层引线 / 铝线 / 天线 / 气囊总成：整组 W2
+            ' 搭铁单线 / 纯并头搭铁线 / 屏蔽线 / 屏蔽层引线 / 铝线 / 天线：整组 W2
             If Len(explicitLv) > 0 Then needW3 = (explicitLv = "3") Else needW3 = False
             w2 = KC_Code(state, "2", gCache)
             If needW3 Then w3 = KC_Code(state, "3", gCache) Else w3 = "-"

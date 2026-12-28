@@ -1365,20 +1365,24 @@ Public Function EB_InsertAuxRows(ByVal rows As Collection, ByVal rulesObj As Obj
                                 If process_by_point.Exists(lab) Then Set proc = process_by_point(lab)
                             End If
                             If Not proc Is Nothing Then
+                                w3Block = EB_TextOf(r0, "看板号3")
+                                If Len(w3Block) = 0 Then w3Block = EB_NULL
                                 w2Pt = EB_TextOf(r0, "看板号2")
                                 If Len(w2Pt) = 0 Then w2Pt = EB_NULL
-                                If w2Pt <> EB_NULL Then
+                                w1Pt = EB_TextOf(r0, "看板号1")
+                                If Len(w1Pt) = 0 Then w1Pt = EB_NULL
+                                If w3Block <> EB_NULL Then
+                                    w2Pt = EB_NULL
                                     w1Pt = EB_NULL
-                                Else
-                                    w1Pt = EB_TextOf(r0, "看板号1")
-                                    If Len(w1Pt) = 0 Then w1Pt = EB_NULL
+                                ElseIf w2Pt <> EB_NULL Then
+                                    w1Pt = EB_NULL
                                 End If
                                 If Len(rawLab) > 0 Then sDraw = rawLab Else sDraw = lab
                                 varsPt = Array()
                                 If r0.Exists("_variants") Then varsPt = r0("_variants")
                                 outCol.Add EB_MakeAuxRow(r0, EB_TextOf(proc, "part"), sDraw, _
                                     EB_TextOf(proc, "spn"), EB_TextOf(proc, "jetty"), _
-                                    EB_NULL, w2Pt, w1Pt, varsPt, Empty)
+                                    w3Block, w2Pt, w1Pt, varsPt, Empty)
                                 auxCount = auxCount + 1
                             End If
                         End If
@@ -1434,37 +1438,13 @@ Public Function EB_InsertAuxRows(ByVal rows As Collection, ByVal rulesObj As Obj
             Set termRows = New Collection
             Set procRows = New Collection
 
+            ' 辅料（端子/收缩管/胶带）只挂父看板（最高级看板）：有 W3 时 W2/W1 一律置 "-"；无 W3 时仅挂 W2
+            Dim w2Parent As String
+            If w3Block = EB_NULL Then w2Parent = w2Block Else w2Parent = EB_NULL
             For pi = 1 To weldPts.count
                 pt = CStr(weldPts(pi))
                 Set tRows = weldTouch(pt)
-                If w3Block = EB_NULL Then
-                    w2Pt = w2Block
-                Else
-                    singleCnt = 0
-                    Set w2Vals = NewDict()
-                    For Each tRow In tRows
-                        twTxt = EB_TextOf(tRow, "_tw")
-                        If Len(twTxt) = 0 Then
-                            Set wpRow = EB_WeldPartsRow(tRow, sep)
-                            If wpRow.count = 1 Then
-                                If CStr(wpRow(1)) = pt Then
-                                    singleCnt = singleCnt + 1
-                                    tv = EB_TextOf(tRow, "看板号2")
-                                    If Len(tv) = 0 Then tv = EB_NULL
-                                    If Not w2Vals.Exists(tv) Then w2Vals.Add tv, True
-                                End If
-                            End If
-                        End If
-                    Next tRow
-                    Dim kArr2 As Variant
-                    If singleCnt > 0 And w2Vals.count = 1 Then
-                        kArr2 = w2Vals.keys
-                        tv = CStr(kArr2(0))
-                        If tv <> EB_NULL Then w2Pt = tv Else w2Pt = EB_NULL
-                    Else
-                        w2Pt = EB_NULL
-                    End If
-                End If
+                w2Pt = w2Parent
                 varsPt = EB_UnionVariants(tRows)
                 dispPt = CStr(weldRawLabel(pt))
                 Set term = Nothing
@@ -1522,24 +1502,7 @@ Public Function EB_InsertAuxRows(ByVal rows As Collection, ByVal rulesObj As Obj
                 End If
                 If Not proc Is Nothing Then
                     Set tRows = endTouch(lab)
-                    If w3Block = EB_NULL Then
-                        w2Pt = w2Block
-                    Else
-                        Set w2Vals = NewDict()
-                        For Each tRow In tRows
-                            tv = EB_TextOf(tRow, "看板号2")
-                            If Len(tv) = 0 Then tv = EB_NULL
-                            If Not w2Vals.Exists(tv) Then w2Vals.Add tv, True
-                        Next tRow
-                        Dim kArr3 As Variant
-                        If w2Vals.count = 1 Then
-                            kArr3 = w2Vals.keys
-                            tv = CStr(kArr3(0))
-                            If tv <> EB_NULL Then w2Pt = tv Else w2Pt = EB_NULL
-                        Else
-                            w2Pt = EB_NULL
-                        End If
-                    End If
+                    w2Pt = w2Parent
                     varsPt = EB_UnionVariants(tRows)
                     procRows.Add EB_MakeAuxRow(block(1), EB_TextOf(proc, "part"), CStr(endRawLabel(lab)), _
                         EB_TextOf(proc, "spn"), EB_TextOf(proc, "jetty"), _

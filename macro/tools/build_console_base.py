@@ -244,11 +244,11 @@ def main() -> None:
     f_hint = Font(name=FONT, size=9, color=WEAK)
 
     # ---- Top Header (Rows 2-4) ----
-    put(ws, "B2:J2", "WIRE2MBOM  /  TABLE MACRO WORKBENCH", font=f_kicker, align=align("left", "center"))
+    put(ws, "B2:J2", "LOOP SHEET-TO-MBOM CONVERSION PROJECT", font=f_kicker, align=align("left", "center"))
     put(ws, "K2:L2", "等待导入", bg=ALT, font=Font(name=FONT, size=9, bold=True, color=SECOND),
         align=align("center", "center"))
     box_border(ws, "K2:L2")
-    put(ws, "B3:H3", "线表转 MBOM", font=f_title, align=align("left", "center"))
+    put(ws, "B3:H3", "回路表转MBOM", font=f_title, align=align("left", "center"))
     put(ws, "I3:L3", "纯 VBA 表格宏  ·  离线工作底稿", font=Font(name=FONT, size=9, color=WEAK),
         align=align("right", "bottom"))
     for col in "BCDEFGHIJKLM":
@@ -340,7 +340,7 @@ def main() -> None:
 
     style_cells(ws, "E35:L35", bg=WHITE)
     ws.merge_cells("C36:D37")
-    put(ws, "E36:J37", "○  等待导入  ·  先选择或粘贴线表，并填好初始看板（右侧「矩阵MBOM转PLMMBOM」仅手动点击执行）", bg=ALT,
+    put(ws, "E36:J37", "○  等待导入  ·  先选择或粘贴线表，并填好初始看板（右侧「矩阵MBOM转横版MBOM」仅手动点击执行）", bg=ALT,
         font=Font(name=FONT, size=9.5, color=SECOND), align=align("left", "center", indent=1, wrap=True), merge=False)
     box_border(ws, "E36:J37", THIN_EDGE)
     ws.merge_cells("E36:J37")
@@ -554,7 +554,7 @@ def main() -> None:
     put(
         ws_mbom,
         f"A2:{get_column_letter(len(mbom_cols))}2",
-        "尚未生成 MBOM — 请返回「操作台」选择/粘贴线表并填写 W1/W2/W3 初始看板后点击「生成 MBOM」自动填充正式结果；也可直接在本表 A1 粘贴已有矩阵 MBOM（AR 列起放配置列，标记 X/x/1）后点击「矩阵MBOM转PLMMBOM」。",
+        "尚未生成 MBOM — 请返回「操作台」选择/粘贴线表并填写 W1/W2/W3 初始看板后点击「生成 MBOM」自动填充正式结果；也可直接在本表 A1 粘贴已有矩阵 MBOM（AR 列起放配置列，标记 X/x/1）后点击「矩阵MBOM转横版MBOM」。",
         bg=SOFT,
         font=Font(name=FONT, size=9.5, italic=True, color=SECOND),
         align=align("left", "center", indent=1),
@@ -577,7 +577,7 @@ def main() -> None:
     ws_cl.column_dimensions["C"].width = 34
     ws_cl.column_dimensions["D"].width = 96
 
-    put(ws_cl, "A1:D1", "wire2mbom 线表转 MBOM 表格宏 — 开源项目声明与版本更新日志",
+    put(ws_cl, "A1:D1", "Loop Sheet-to-MBOM Conversion Project — 开源项目声明与版本更新日志",
         bg=PRIMARY, font=Font(name=FONT, size=14, bold=True, color=WHITE),
         align=align("center", "center"))
     ws_cl.row_dimensions[1].height = 32
@@ -590,7 +590,7 @@ def main() -> None:
     ws_cl.row_dimensions[3].height = 24
 
     info_rows = [
-        (4, "项目定位", "wire2mbom 纯 VBA 表格宏（GPL-3.0）", "汽车线束回路表转标准 43+N 列 MBOM 表格宏；已停止维护 .exe 桌面版，现仅保留与维护本表格宏（兼容 WPS 与 Excel）", False),
+        (4, "项目定位", "Loop Sheet-to-MBOM Conversion Project（GPL-3.0）", "汽车线束回路表转标准 43+N 列 MBOM 表格宏；已停止维护 .exe 桌面版，现仅保留与维护本表格宏（兼容 WPS 与 Excel）", False),
         (5, "作者主页", "Dream 个人主页与作品集", AUTHOR_HOME, True),
         (6, "Gitee 开源", "国内高速 · 源码与成品发行版", GITEE_REPO, True),
         (7, "GitHub 开源", "国际镜像 · 源码与 Releases", GITHUB_REPO, True),

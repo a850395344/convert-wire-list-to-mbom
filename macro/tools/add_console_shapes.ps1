@@ -58,7 +58,7 @@ try {
     $capPasteWire = TextOf @(0x7C98,0x8D34,0x7EBF,0x8868,0x5E76,0x751F,0x6210)
     $capPasteEbom = (TextOf @(0x7C98,0x8D34)) + ' EBOM'
     $capGenerate  = (TextOf @(0x751F,0x6210)) + ' MBOM'
-    $capExtract   = (TextOf @(0x77E9,0x9635)) + 'MBOM' + (TextOf @(0x8F6C)) + 'PLMMBOM'
+    $capExtract   = (TextOf @(0x77E9,0x9635)) + 'MBOM' + (TextOf @(0x8F6C,0x6A2A,0x7248)) + 'MBOM'
     $capUpdate    = TextOf @(0x68C0,0x67E5,0x66F4,0x65B0)
 
     # 3-tier button hierarchy:
@@ -73,7 +73,7 @@ try {
     Add-Button 'btnPasteWirelist'     $capPasteWire 'F23:G25' 118.0 28.0 $softFill    1 $primaryFill 1.0  $primaryFill    9.5  $true  'W2M_PasteWirelist'         $false
     Add-Button 'btnPasteEbom'         $capPasteEbom 'K23:L25' 136.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    10.0 $true  'W2M_PasteEbom'             $false
     Add-Button 'btnGenerateMbom'      $capGenerate  'C36:D37' 200.0 36.0 $primaryFill 0 0            0.0  $whiteFill      13.5 $true  'W2M_Generate'              $false
-    Add-Button 'btnExtractByConfig'   $capExtract   'K36:L37' 154.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    9.0  $true  'W2M_MatrixMbomToPlmMbom'   $false
+    Add-Button 'btnExtractByConfig'   $capExtract   'K36:L37' 154.0 28.0 $whiteFill   1 $strongLine  0.75 $primaryText    9.0  $true  'W2M_MatrixMbomToHorizMbom'   $false
     Add-Button 'btnCheckUpdate'       $capUpdate    'K47:L47' 86.0  19.0 $whiteFill   1 $strongLine  0.75 $primaryText    9.0  $false 'W2M_CheckUpdate'           $true
 
     $wb.Save()

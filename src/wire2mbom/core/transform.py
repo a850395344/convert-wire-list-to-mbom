@@ -274,6 +274,16 @@ def group_key(row: dict, rules: dict) -> tuple | None:
         return (cat, w, row.get("_grp_pat") or row["_pat"])
     if cat == "天线":
         return (cat, row.get("备注") or NULL)
+    if cat == "气囊总成":
+        # 气囊总成虽为外购总成，但不能全并入一个看板；与双绞线一致优先按绞合线 TW 分组
+        tw = str(row.get("_tw") or "").strip()
+        if tw and tw != NULL:
+            return (cat, tw)
+        cust = str(row.get("客户号") or "").strip()
+        if cust and cust != NULL:
+            return (cat, cust)
+        note = str(row.get("备注") or "").strip()
+        return (cat, note or NULL)
     if cat == "双绞压接线":
         # 没有焊点的双绞线（两端都是连接器）：按材料名称（同一对） × 配置组
         return (cat, str(row.get("材料名称") or NULL),

@@ -1,7 +1,7 @@
 Option Explicit
 
 ' wire2mbom 表格宏 · 按配置列展开提取（v1.1.1 业务闭环版，合并升级自 ExtractHeadersToEColumn）
-' 仅在员工手动点击操作台「矩阵MBOM转PLMMBOM」按钮或手动执行 ExtractHeadersToEColumn 时运行，不会在「生成 MBOM」时自动执行。
+' 仅在员工手动点击操作台「矩阵MBOM转横版MBOM」按钮或手动执行 ExtractHeadersToEColumn 时运行，不会在「生成 MBOM」时自动执行。
 ' 核心逻辑：
 '   1) 配置标记识别：大写 X、小写 x、数字 1（含文本 "1"）；
 '   2) F 列（线束型号Jetty码）前缀联动：若源表 F 列为以 "-" 结尾的半截前缀（如 3ZC-T09Y1-），自动拼为「前缀 + 当前配置零件号」；
@@ -31,16 +31,61 @@ Private Function EXT_IsReservedSheet(ByVal nm As String) As Boolean
     End Select
 End Function
 
+Private Function EXT_LastColInRow1(ByVal ws As Worksheet) As Long
+    Dim hit As Range
+    On Error Resume Next
+    Set hit = ws.Rows(1).Find(What:="*", After:=ws.Cells(1, 1), LookIn:=-4163, LookAt:=2, SearchOrder:=2, SearchDirection:=2)
+    On Error GoTo 0
+    If Not hit Is Nothing Then
+        EXT_LastColInRow1 = CLng(hit.Column)
+    Else
+        EXT_LastColInRow1 = CLng(ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column)
+    End If
+End Function
+
 Private Function EXT_LastDataRow(ByVal ws As Worksheet) As Long
-    Dim r1 As Long, r2 As Long, r3 As Long, m As Long
-    r1 = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
-    r2 = ws.Cells(ws.Rows.Count, 11).End(xlUp).Row
-    r3 = ws.Cells(ws.Rows.Count, 12).End(xlUp).Row
-    m = r1
-    If r2 > m Then m = r2
-    If r3 > m Then m = r3
+    Dim colIdx As Variant, hit As Range, r As Long, m As Long
+    m = 1
+    For Each colIdx In Array(1&, 11&, 12&)
+        Set hit = Nothing
+        On Error Resume Next
+        Set hit = ws.Columns(CLng(colIdx)).Find(What:="*", After:=ws.Cells(1, CLng(colIdx)), LookIn:=-4163, LookAt:=2, SearchOrder:=1, SearchDirection:=2)
+        On Error GoTo 0
+        If Not hit Is Nothing Then
+            r = CLng(hit.Row)
+        Else
+            r = CLng(ws.Cells(ws.Rows.Count, CLng(colIdx)).End(xlUp).Row)
+        End If
+        If r > m Then m = r
+    Next colIdx
     EXT_LastDataRow = m
 End Function
+
+' 分块写入二维数组（每块 1000 行），规避 32 位 Excel/WPS 一次性 Value2 赋大数组触发「溢出(6)」或内存不足
+Private Sub EXT_WriteMatrixChunked(ByVal ws As Worksheet, ByRef arr As Variant, ByVal totalRows As Long, ByVal nCols As Long, Optional ByVal chunkSize As Long = 1000&)
+    Dim rStart As Long, rEnd As Long, nChunk As Long, r As Long, c As Long
+    Dim buf() As Variant
+    If totalRows <= 0 Or nCols <= 0 Then Exit Sub
+    ws.Range(ws.Cells(1, 1), ws.Cells(totalRows, nCols)).NumberFormat = "@"
+    If totalRows <= chunkSize Then
+        ws.Range("A1").Resize(totalRows, nCols).Value2 = arr
+        Exit Sub
+    End If
+    rStart = 1
+    Do While rStart <= totalRows
+        rEnd = rStart + chunkSize - 1
+        If rEnd > totalRows Then rEnd = totalRows
+        nChunk = rEnd - rStart + 1
+        ReDim buf(1 To nChunk, 1 To nCols)
+        For r = 1 To nChunk
+            For c = 1 To nCols
+                buf(r, c) = arr(rStart + r - 1, c)
+            Next c
+        Next r
+        ws.Cells(rStart, 1).Resize(nChunk, nCols).Value2 = buf
+        rStart = rEnd + 1
+    Loop
+End Sub
 
 Private Function EXT_CellStr(ByVal v As Variant) As String
     If IsError(v) Or IsEmpty(v) Or IsNull(v) Then Exit Function
@@ -52,7 +97,7 @@ Private Function EXT_IsExtractable(ByVal ws As Worksheet) As Boolean
     Dim lastCol As Long, lastRow As Long, h5 As String
     If ws Is Nothing Then Exit Function
     If EXT_IsReservedSheet(ws.Name) Then Exit Function
-    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    lastCol = EXT_LastColInRow1(ws)
     lastRow = EXT_LastDataRow(ws)
     If lastCol < EXT_FIXED_COLS + 1 Or lastRow < 2 Then Exit Function
     h5 = PyStrip(EXT_CellStr(ws.Cells(1, 5).Value2))
@@ -70,7 +115,10 @@ Public Function EXT_IsConfigMark(ByVal v As Variant) As Boolean
     If t = vbBoolean Then Exit Function
     If t = vbDouble Or t = vbSingle Or t = vbCurrency Or t = vbDecimal _
        Or t = vbLong Or t = vbInteger Or t = vbByte Or t = 20 Then
+        On Error Resume Next
         EXT_IsConfigMark = (CDbl(v) = 1#)
+        If Err.Number <> 0 Then Err.Clear: EXT_IsConfigMark = False
+        On Error GoTo 0
         Exit Function
     End If
     s = UCase$(PyStrip(CStr(v)))
@@ -91,7 +139,10 @@ Private Function EXT_IsNeutralMark(ByVal v As Variant) As Boolean
     End If
     If t = vbDouble Or t = vbSingle Or t = vbCurrency Or t = vbDecimal _
        Or t = vbLong Or t = vbInteger Or t = vbByte Or t = 20 Then
+        On Error Resume Next
         EXT_IsNeutralMark = (CDbl(v) = 0#)
+        If Err.Number <> 0 Then Err.Clear: EXT_IsNeutralMark = False
+        On Error GoTo 0
         Exit Function
     End If
     s = UCase$(PyStrip(CStr(v)))
@@ -319,13 +370,18 @@ Private Sub EXT_StyleDetailSheet(ByVal ws As Worksheet, ByVal totalDataRows As L
     If totalDataRows > 0 Then
         ws.Range(ws.Cells(2, 1), ws.Cells(totalDataRows + 1, EXT_FIXED_COLS)).RowHeight = 19
     End If
-    ws.Columns("A:AQ").AutoFit
+    Dim fitRows As Long
+    fitRows = totalDataRows + 1
+    If fitRows > 500 Then fitRows = 500
+    On Error Resume Next
+    ws.Range("A1").Resize(fitRows, EXT_FIXED_COLS).Columns.AutoFit
     For c = 1 To EXT_FIXED_COLS
         If ws.Columns(c).ColumnWidth > 42 Then ws.Columns(c).ColumnWidth = 42
         If ws.Columns(c).ColumnWidth < 7 Then ws.Columns(c).ColumnWidth = 7
     Next c
     If ws.AutoFilterMode Then ws.AutoFilterMode = False
     tblRng.AutoFilter
+    On Error GoTo 0
     On Error Resume Next
     ws.Activate
     Application.ActiveWindow.FreezePanes = False
@@ -379,34 +435,45 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
     Dim exclTxt As String, invTxt As String, perCfgMsg As String
     Dim cfgTotal As Long, cfgSheetName As String, fJetty As String
     Dim warnBg As Long, reconSummaryRow As Long, warnFlag As Boolean
-    Dim sumItems As Variant
+    Dim sumItems As Variant, failAt As String, errNum As Long, cfgCntDiag As Long
 
+    failAt = "初始化"
     On Error GoTo FailH
     warnBg = RGB(255, 247, 237)
 
+    failAt = "定位源工作表"
     Set wsSource = EXT_ResolveSourceSheet(PyStrip(sourceSheetName))
     If wsSource Is Nothing Then
         msg = "未找到包含配置列（AR 列及右侧）的 MBOM 工作表，请先生成 MBOM 或切换到目标工作表后再点击。"
-        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转PLMMBOM"
+        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转横版MBOM"
         EXT_Extract = "ERROR: " & msg
         Exit Function
     End If
 
+    failAt = "检测行列边界"
     srcName = wsSource.Name
     lastRow = EXT_LastDataRow(wsSource)
-    lastCol = wsSource.Cells(1, wsSource.Columns.Count).End(xlToLeft).Column
+    lastCol = EXT_LastColInRow1(wsSource)
     startCol = EXT_FIXED_COLS + 1   ' AR 列（第 44 列）
     endCol = lastCol
     If endCol < startCol Or lastRow < 2 Then
         msg = "工作表「" & srcName & "」没有检测到配置列（AR 列及右侧）或数据行为空。"
-        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转PLMMBOM"
+        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转横版MBOM"
+        EXT_Extract = "ERROR: " & msg
+        Exit Function
+    End If
+    If CDbl(lastRow) * CDbl(endCol) > 2500000# Then
+        msg = "工作表「" & srcName & "」探测范围过大（" & CStr(lastRow) & " 行 × " & CStr(endCol) & " 列），请删除多余空白行或右侧无效列后重试。"
+        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转横版MBOM"
         EXT_Extract = "ERROR: " & msg
         Exit Function
     End If
 
+    failAt = "读取源表数组"
     ' 一次性读取源表二维数组
     srcArr = wsSource.Range(wsSource.Cells(1, 1), wsSource.Cells(lastRow, endCol)).Value2
 
+    failAt = "识别有效行与分隔行"
     ' 1) 识别有效数据行、分隔行、空/无效行
     ReDim isValidRow(1 To lastRow)
     Set invalidRowNums = New Collection
@@ -425,6 +492,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
         End If
     Next r
 
+    failAt = "识别配置矩阵列"
     ' 2) 过滤 AR 右侧真正的配置矩阵列（排除看板/差异/备注/说明等非配置列）
     Set cfgCols = New Collection
     Set cfgNames = New Collection
@@ -462,9 +530,10 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
         End If
     Next col
 
+    cfgCntDiag = cfgCols.Count
     If cfgCols.Count = 0 Then
         msg = "在工作表「" & srcName & "」AR 列及右侧未识别到有效配置矩阵列（需含 X / x / 1 标记且非看板/差异/备注列）。"
-        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转PLMMBOM"
+        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转横版MBOM"
         EXT_Extract = "ERROR: " & msg
         Exit Function
     End If
@@ -477,7 +546,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
             "是否同时为每个配置单独拆分生成独立工作表？" & vbCrLf & _
             "· 选「是」：生成【提取结果】+【提取对账】+ 各配置独立工作表" & vbCrLf & _
             "· 选「否」：仅生成【提取结果】+【提取对账】", _
-            vbYesNoCancel + vbQuestion + vbDefaultButton2, "矩阵MBOM转PLMMBOM")
+            vbYesNoCancel + vbQuestion + vbDefaultButton2, "矩阵MBOM转横版MBOM")
         If askRes = vbCancel Then
             EXT_Extract = "CANCELLED"
             Exit Function
@@ -485,6 +554,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
         splitFlag = (askRes = vbYes)
     End If
 
+    failAt = "统计配置命中与漏标行"
     ' 3) 统计各配置命中行数、漏标未勾选行（如辅料忘填 x）
     Set cfgCounts = New Collection
     Set cfgWireCounts = New Collection
@@ -548,11 +618,19 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
 
     If totalOut = 0 Then
         msg = "在工作表「" & srcName & "」识别到的配置列中未找到标记为 X / x / 1 的有效数据行。"
-        If Not silent Then MsgBox msg, vbInformation, "矩阵MBOM转PLMMBOM"
+        If Not silent Then MsgBox msg, vbInformation, "矩阵MBOM转横版MBOM"
         EXT_Extract = "EMPTY: " & srcName & " | configs=" & CStr(cfgCols.Count)
         Exit Function
     End If
 
+    If CDbl(totalOut) + 1# > CDbl(wsSource.Rows.Count) Then
+        msg = "展开后共 " & CStr(totalOut) & " 行，超过当前工作表最大行数上限（" & CStr(wsSource.Rows.Count) & "），请减少配置列或分批拆分。"
+        If Not silent Then MsgBox msg, vbExclamation, "矩阵MBOM转横版MBOM"
+        EXT_Extract = "ERROR: " & msg
+        Exit Function
+    End If
+
+    failAt = "构造提取结果数组"
     ' 4) 构造【提取结果】长表数组（同步联动 F 列半截 Jetty 前缀）
     ReDim outArr(1 To totalOut + 1, 1 To EXT_FIXED_COLS)
     For c = 1 To EXT_FIXED_COLS
@@ -589,6 +667,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
     Application.DisplayAlerts = False
     Application.EnableEvents = False
 
+    failAt = "清理旧提取工作表"
     ' 清理旧的提取结果 / 提取对账 / 之前拆分出的配置页（通过 AA1 批注 "W2M_EXT_SPLIT" 识别，绝不误删用户表）
     Set oldSplitList = New Collection
     For Each sh In ThisWorkbook.Worksheets
@@ -609,14 +688,15 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
         On Error GoTo FailH
     Next i
 
-    ' 写入【提取结果】
+    failAt = "分块写入提取结果"
+    ' 写入【提取结果】（按 1000 行分块写，规避 32 位 Excel/WPS 溢出）
     Set wsDest = ThisWorkbook.Worksheets.Add(After:=wsSource)
     wsDest.Name = EXT_OUT_SHEET
     On Error Resume Next
     wsDest.Tab.Color = EXT_HEADER_BG
     On Error GoTo FailH
-    wsDest.Range("A1").Resize(totalOut + 1, EXT_FIXED_COLS).NumberFormat = "@"
-    wsDest.Range("A1").Resize(totalOut + 1, EXT_FIXED_COLS).Value2 = outArr
+    EXT_WriteMatrixChunked wsDest, outArr, totalOut + 1, EXT_FIXED_COLS, 1000&
+    failAt = "设置提取结果样式"
     EXT_StyleDetailSheet wsDest, totalOut
 
     ' 5) 可选：一配置一工作表拆分
@@ -653,8 +733,8 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
                 wsCfg.Tab.Color = EXT_STRONG_BORDER
                 wsCfg.Range("AA1").AddComment "W2M_EXT_SPLIT"
                 On Error GoTo FailH
-                wsCfg.Range("A1").Resize(cfgTotal + 1, EXT_FIXED_COLS).NumberFormat = "@"
-                wsCfg.Range("A1").Resize(cfgTotal + 1, EXT_FIXED_COLS).Value2 = cfgArr
+                failAt = "分块写入拆分表_" & cfgSheetName
+                EXT_WriteMatrixChunked wsCfg, cfgArr, cfgTotal + 1, EXT_FIXED_COLS, 1000&
                 EXT_StyleDetailSheet wsCfg, cfgTotal
                 cfgSheetNames.Add cfgSheetName
                 splitSheetsMade = splitSheetsMade + 1
@@ -668,6 +748,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
         Next k
     End If
 
+    failAt = "写入提取对账页"
     ' 6) 写入【提取对账】页
     Set wsRecon = ThisWorkbook.Worksheets.Add(After:=wsDest)
     wsRecon.Name = EXT_RECON_SHEET
@@ -677,7 +758,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
     wsRecon.Range("A1:H1").NumberFormat = "@"
 
     wsRecon.Range("A1:H1").Merge
-    wsRecon.Range("A1").Value = "矩阵MBOM转PLMMBOM · 对账报告（来源：" & srcName & "）"
+    wsRecon.Range("A1").Value = "矩阵MBOM转横版MBOM · 对账报告（来源：" & srcName & "）"
     With wsRecon.Range("A1:H1")
         .Font.Name = "微软雅黑"
         .Font.Size = 12
@@ -866,7 +947,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
     End If
 
     warnFlag = (unassignedList.Count > 0)
-    msg = "矩阵MBOM转PLMMBOM 完成！" & vbCrLf & _
+    msg = "矩阵MBOM转横版MBOM 完成！" & vbCrLf & _
           "来源工作表：" & srcName & vbCrLf & _
           "有效配置数：" & CStr(cfgCols.Count) & "（已排除非配置列 " & CStr(excludedCols.Count) & " 列）" & vbCrLf & _
           "共提取 " & CStr(totalOut) & " 行到【" & EXT_OUT_SHEET & "】（F 列补全 " & CStr(combinedJettyCount) & " 行）" & vbCrLf & _
@@ -876,7 +957,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
     If warnFlag Then
         msg = msg & vbCrLf & vbCrLf & "发现 " & CStr(unassignedList.Count) & " 行未勾选任何配置（未提取），详情已列在【" & EXT_RECON_SHEET & "】中！"
     End If
-    If Not silent Then MsgBox msg, IIf(warnFlag, vbExclamation, vbInformation), "矩阵MBOM转PLMMBOM"
+    If Not silent Then MsgBox msg, IIf(warnFlag, vbExclamation, vbInformation), "矩阵MBOM转横版MBOM"
 
     EXT_Extract = "OK: " & srcName & _
         " | rows=" & CStr(totalOut) & _
@@ -890,6 +971,7 @@ Public Function EXT_Extract(Optional ByVal sourceSheetName As String = "", Optio
     Exit Function
 
 FailH:
+    errNum = Err.Number
     errMsg = Err.Description
     If saved Then
         On Error Resume Next
@@ -898,7 +980,10 @@ FailH:
         Application.ScreenUpdating = prevScreen
         On Error GoTo 0
     End If
-    If Not silent Then MsgBox "矩阵MBOM转PLMMBOM 失败：" & errMsg, vbCritical, "矩阵MBOM转PLMMBOM"
+    errMsg = "步骤[" & failAt & "] 错误(" & CStr(errNum) & "): " & errMsg & _
+             " | src=" & srcName & " rows=" & CStr(lastRow) & " cols=" & CStr(endCol) & _
+             " cfgs=" & CStr(cfgCntDiag) & " out=" & CStr(totalOut)
+    If Not silent Then MsgBox "矩阵MBOM转横版MBOM 失败：" & vbCrLf & errMsg, vbCritical, "矩阵MBOM转横版MBOM"
     EXT_Extract = "ERROR: " & errMsg
 End Function
 
@@ -917,7 +1002,12 @@ Public Sub ExtractHeadersToEColumn()
     EXT_Extract "", False, False
 End Sub
 
-' 新按钮主入口：矩阵MBOM转PLMMBOM（手动点击触发，与 W2M_ExtractByConfig / ExtractHeadersToEColumn 等价）
+' 新按钮主入口：矩阵MBOM转横版MBOM（手动点击触发，与 W2M_ExtractByConfig / ExtractHeadersToEColumn 等价）
 Public Sub W2M_MatrixMbomToPlmMbom()
+    EXT_Extract "", False, False
+End Sub
+
+' 新按钮主入口：矩阵MBOM转横版MBOM（手动点击触发，保留旧名兼容入口）
+Public Sub W2M_MatrixMbomToHorizMbom()
     EXT_Extract "", False, False
 End Sub

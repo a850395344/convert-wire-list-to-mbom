@@ -556,12 +556,17 @@ def insert_aux_rows(rows: list[dict], rules: dict, maps: EbomMaps | None,
                 seen_ep.add(lab)
                 proc = maps.process_by_point.get(lab)
                 if proc:
+                    w3 = _text(r0.get("看板号3")) or NULL
                     w2 = _text(r0.get("看板号2")) or NULL
-                    w1 = NULL if w2 != NULL else (_text(r0.get("看板号1")) or NULL)
+                    w1 = _text(r0.get("看板号1")) or NULL
+                    if w3 != NULL:
+                        w2, w1 = NULL, NULL
+                    elif w2 != NULL:
+                        w1 = NULL
                     out.append(_make_aux_row(
                         r0, proc["part"], _text(r0.get("护套" + side)) or lab,
                         _text(proc.get("spn")), _text(proc.get("jetty")),
-                        NULL, w2, w1, list(r0.get("_variants") or []), None
+                        w3, w2, w1, list(r0.get("_variants") or []), None
                     ))
                     aux_count += 1
             i += 1
@@ -597,20 +602,11 @@ def insert_aux_rows(rows: list[dict], rules: dict, maps: EbomMaps | None,
         term_rows: list[dict] = []
         proc_rows: list[dict] = []
 
+        # 辅料（端子/收缩管/胶带）只挂父看板（最高级看板）：有 W3 时 W2/W1 一律置 '-'；无 W3 时仅挂 W2
+        w2_parent = w2_block if w3_block == NULL else NULL
         for pt in weld_pts:
             t_rows = weld_touch[pt]
-            if w3_block == NULL:
-                w2_pt = w2_block
-            else:
-                single_non_tw = [
-                    r for r in t_rows
-                    if not _text(r.get("_tw")) and _weld_parts_row(r, sep) == [pt]
-                ]
-                if single_non_tw:
-                    w2_vals = {_text(r.get("看板号2")) or NULL for r in single_non_tw}
-                    w2_pt = next(iter(w2_vals)) if len(w2_vals) == 1 and next(iter(w2_vals)) != NULL else NULL
-                else:
-                    w2_pt = NULL
+            w2_pt = w2_parent
             vars_pt = _union_variants(t_rows)
             disp_pt = weld_raw_label[pt]
             term = maps.terminal_by_point.get(pt)
@@ -652,11 +648,7 @@ def insert_aux_rows(rows: list[dict], rules: dict, maps: EbomMaps | None,
             if not proc:
                 continue
             t_rows = end_touch[lab]
-            if w3_block == NULL:
-                w2_ep = w2_block
-            else:
-                w2_vals = {_text(r.get("看板号2")) or NULL for r in t_rows}
-                w2_ep = next(iter(w2_vals)) if len(w2_vals) == 1 and next(iter(w2_vals)) != NULL else NULL
+            w2_ep = w2_parent
             vars_ep = _union_variants(t_rows)
             proc_rows.append(_make_aux_row(
                 block[0], proc["part"], end_raw_label[lab],

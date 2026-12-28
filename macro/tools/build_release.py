@@ -29,7 +29,7 @@ def run(cmd: list[str], *, cwd: Path | None = None) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(MACRO / "dist" / "wire2mbom_macro_v1.1.4.xlsm"))
+    ap.add_argument("--out", default=str(MACRO / "dist" / "回路表转MBOM_v1.1.6.xlsm"))
     ap.add_argument("--keep-temp", action="store_true")
     args = ap.parse_args()
     out = Path(args.out).resolve()

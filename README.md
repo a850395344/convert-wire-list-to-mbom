@@ -1,4 +1,4 @@
-# 线表转 MBOM
+# Loop Sheet-to-MBOM Conversion Project
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
@@ -52,7 +52,7 @@
   - 导出现显 `材料名称` 映射（普通电线→`电线`、`TW` 保留 `TWxxx`，内部排序与分隔行保持规范名不变）；
   - 从 EBOM 自动插入实际用到的 `端子` / `收缩管` / `胶带` 辅料独立行，气囊总成与常规 `TW` 的 `下料长度_绞合前` 写 `需要ME验证后填写`，气囊/天线/总成不开线备注追加 `总成，不开线`；
   - 配置标记统一识别大写 `X`、小写 `x`、数字 `1` 与文本 `"1"`。
-- **矩阵MBOM转PLMMBOM（v1.1.1 ~ v1.1.4，原「按配置展开提取」）**：
+- **矩阵MBOM转横版MBOM（v1.1.1 ~ v1.1.5，原「按配置展开提取」）**：
   - 仅在手动点击操作台按钮时触发；支持 `F` 列半截 Jetty 前缀自动拼接、排除 `AR+` 非配置辅助列、跳过分隔/空行、漏标辅料告警、【提取对账】报告及可选「一配置一工作表」拆分；
   - 未生成前默认展示带标准 43 列表头的 `MBOM` 工作表（生成时自动替换为 `<项目名>MBOM待核对`，也可直接粘贴矩阵 MBOM 后执行提取）。
 - **双源在线检查更新（v1.1.2+）**：操作台「05 作者主页与开源信息」右上角手动点击 **检查更新**（Gitee raw 首选 → GitHub raw 兜底），旁路下载新版 `.xlsm` 并校验字节数与 `PK` 文件头，失败时自动打开 Release 页。
@@ -64,7 +64,7 @@
 
 ### 方式 A：直接下载成品 `.xlsm`（推荐现场与工艺使用）
 
-1. 前往 **[作者主页下载页](https://dream.learnpro.com.cn/project-mbom)** 或 **[GitHub](https://github.com/a850395344/convert-wire-list-to-mbom/releases) / [Gitee Releases](https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases)** 下载最新版 `wire2mbom_macro_v1.1.4.xlsm`。
+1. 前往 **[作者主页下载页](https://dream.learnpro.com.cn/project-mbom)** 或 **[GitHub](https://github.com/a850395344/convert-wire-list-to-mbom/releases) / [Gitee Releases](https://gitee.com/yangchenzhao1/convert-wire-list-to-mbom/releases)** 下载最新版 `回路表转MBOM_v1.1.6.xlsm`。
 2. 用 **Microsoft Excel** 或 **WPS 表格** 打开（如提示启用宏，请选择启用）。
 3. 在「操作台」：
    - 点击 **选择线表…** 导入回路表（或将内容粘贴至 `粘贴线表`）；
@@ -81,7 +81,7 @@ pip install -r requirements.txt
 python -X utf8 macro\tools\build_release.py
 ```
 
-脚本会自动将 `config/*.json` 与版本号同步生成为 `macro/src/mConfig.bas`，绘制深藏青商务风格底表、预置 `MBOM` 43 列表头与「版本日志」，注入全部 17 个 VBA 模块与 10 个 Shape 按钮，最终输出 `macro/dist/wire2mbom_macro_v1.1.4.xlsm`。
+脚本会自动将 `config/*.json` 与版本号同步生成为 `macro/src/mConfig.bas`，绘制深藏青商务风格底表、预置 `MBOM` 43 列表头与「版本日志」，注入全部 17 个 VBA 模块与 10 个 Shape 按钮，最终输出 `macro/dist/回路表转MBOM_v1.1.6.xlsm`。
 
 ---
 

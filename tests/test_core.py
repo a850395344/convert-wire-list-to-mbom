@@ -1019,7 +1019,7 @@ def test_v1011_sheet1_rules_and_ebom_aux_rows(tmp_path):
     3) 「下料长度_绞合前」：非 TW 普通线及 TW 总成不开线填 '-'，TW 与气囊总成填「需要ME验证后填写」；
     4) 「备注」：气囊总成、天线、原备注含「总成」或「不开线」的行追加「总成，不开线」；
     5) EBOM 辅料独立成行：端子/收缩管/胶带按点位真实用料生成（收缩管不生胶带，胶带不生收缩管），
-       多压接线/过桥组每个压接点各自成行，W3 组内仅预压侧带 W2、另一侧/TW 焊点只带 W3。
+       多压接线/过桥组每个压接点各自成行，且辅料行仅挂父看板（最高级看板：W3 组只给 W3，W2 组只给 W2，W1 组只给 W1）。
     """
     import openpyxl
     from wire2mbom.core.ebom import EbomMaps
@@ -1129,13 +1129,13 @@ def test_v1011_sheet1_rules_and_ebom_aux_rows(tmp_path):
     assert by_d[("收缩管", "SP099")][0]["看板号2"] == g204_w2 and by_d[("收缩管", "SP099")][0]["看板号3"] == "-"
     assert by_d[("收缩管", "G204")][0]["看板号2"] == g204_w2 and by_d[("收缩管", "G204")][0]["看板号3"] == "-"
     sp10_w3 = by_d[("电线", "BR1")][0]["看板号3"]
-    sp10_w2 = by_d[("电线", "BR1")][0]["看板号2"]
-    assert by_d[("端子", "SP10")][0]["看板号3"] == sp10_w3 and by_d[("端子", "SP10")][0]["看板号2"] == sp10_w2
-    assert by_d[("收缩管", "SP10")][0]["看板号3"] == sp10_w3 and by_d[("收缩管", "SP10")][0]["看板号2"] == sp10_w2
+    assert by_d[("电线", "BR1")][0]["看板号2"].startswith("W2")
+    assert by_d[("端子", "SP10")][0]["看板号3"] == sp10_w3 and by_d[("端子", "SP10")][0]["看板号2"] == "-" and by_d[("端子", "SP10")][0]["看板号1"] == "-"
+    assert by_d[("收缩管", "SP10")][0]["看板号3"] == sp10_w3 and by_d[("收缩管", "SP10")][0]["看板号2"] == "-" and by_d[("收缩管", "SP10")][0]["看板号1"] == "-"
     assert ("胶带", "SP10") not in by_d
     assert ("端子", "SP20") not in by_d
     assert ("收缩管", "SP20") not in by_d
-    assert by_d[("胶带", "SP20")][0]["看板号3"] == sp10_w3 and by_d[("胶带", "SP20")][0]["看板号2"] == "-"
+    assert by_d[("胶带", "SP20")][0]["看板号3"] == sp10_w3 and by_d[("胶带", "SP20")][0]["看板号2"] == "-" and by_d[("胶带", "SP20")][0]["看板号1"] == "-"
     assert by_d[("胶带", "SP20")][0]["用量"] == "1" and by_d[("胶带", "SP20")][0]["单位"] == "pcs"
     # 物料汇总不能把辅料算进导线根数（16 根物理线）
     assert sum(b["数量"] for b in res.aggregation) == 16
@@ -1198,3 +1198,37 @@ def test_latest_manifest_and_no_personal_site():
     assert manifest["min_bytes"] >= 200000
     updater_src = (ROOT / "macro" / "src" / "mUpdater.bas").read_text(encoding="utf-8")
     assert "learnpro.com.cn" not in updater_src
+
+
+def test_airbag_grouped_and_kanban_by_tw(tmp_path):
+    """验证气囊总成即使无客户号，也与双绞线一致按绞合线 TW 列分别成组并各自发 W2（W3='-'）。"""
+    import openpyxl
+    from wire2mbom.core.transform import group_key
+
+    src = tmp_path / "ab_tw.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "回路表"
+    ws.append(["项目", "T09Y1", "版本", "V1", "日期", "2026.12.28"])
+    ws.append(["回路号", "线径", "颜色", "线种", "绞合线", "备注",
+               "左标号", "左孔位", "左端子", "右标号", "右孔位", "右端子",
+               "净长度", "配置", "C1", "C2"])
+    ws.append(["SR071A", "0.35", "W", "FLRY-B", "TW216", "气囊总成：2512096-3", "H1", "1", "T1", "H2", "1", "T2", "3085", "ALL", "X", "X"])
+    ws.append(["SR072A", "0.35", "R", "FLRY-B", "TW216", "气囊总成：2512096-3", "H1", "2", "T1", "H2", "2", "T2", "3085", "ALL", "X", "X"])
+    ws.append(["SR081A", "0.35", "Y", "FLRY-B", "TW217", "气囊总成：2512096-4", "H3", "1", "T3", "H4", "1", "T4", "3135", "ALL", "X", "X"])
+    ws.append(["SR082A", "0.35", "G", "FLRY-B", "TW217", "气囊总成：2512096-4", "H3", "2", "T3", "H4", "2", "T4", "3135", "ALL", "X", "X"])
+    wb.save(src)
+
+    rules = loader.load_rules()
+    starts = {"1": "W1T09Y100001", "2": "W2T09Y100001", "3": "W3T09Y100001"}
+    res = Pipeline(template=loader.load_template("auto_wirelist"), rules=rules, kanban_starts=starts).run(src)
+    assert res.ok, res.errors
+    by_d = {r["图纸号"]: r for r in res.rows}
+    assert group_key(by_d["SR071A"], rules) == ("气囊总成", "TW216")
+    assert group_key(by_d["SR081A"], rules) == ("气囊总成", "TW217")
+    assert by_d["SR071A"]["看板号2"] == by_d["SR072A"]["看板号2"]
+    assert by_d["SR081A"]["看板号2"] == by_d["SR082A"]["看板号2"]
+    assert by_d["SR071A"]["看板号2"] != by_d["SR081A"]["看板号2"]
+    assert all(by_d[k]["看板号3"] == "-" for k in ("SR071A", "SR072A", "SR081A", "SR082A"))
+    assert all(by_d[k]["下料长度_绞合前"] == "需要ME验证后填写" for k in ("SR071A", "SR081A"))
+    assert "总成，不开线" in by_d["SR071A"]["备注"]

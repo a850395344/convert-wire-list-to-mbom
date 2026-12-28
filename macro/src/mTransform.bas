@@ -858,6 +858,16 @@ Public Function TR_GroupKey(ByVal row As Object, Optional ByVal rulesObj As Obje
         TR_GroupKey = Array(cat, v)
         Exit Function
     End If
+    If cat = "气囊总成" Then
+        ' 气囊总成与双绞线一致：优先按绞合线 TW 分组；无 TW 时回退客户号 -> 备注
+        Dim abKey As String
+        abKey = TR_RowRaw(row, "_tw")
+        If Len(abKey) = 0 Or abKey = TR_NULL Then abKey = TR_RowRaw(row, "客户号")
+        If Len(abKey) = 0 Or abKey = TR_NULL Then abKey = TR_RowRaw(row, "备注")
+        If Len(abKey) = 0 Then abKey = TR_NULL
+        TR_GroupKey = Array(cat, abKey)
+        Exit Function
+    End If
     If cat = "双绞压接线" Then
         v = TR_RowGet(row, "材料名称")
         If Truthy(v) Then

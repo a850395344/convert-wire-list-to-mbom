@@ -473,7 +473,7 @@ Public Function UPD_CheckForUpdates(Optional ByVal silent As Boolean = False, _
     End If
 
     Set fso = CreateObject("Scripting.FileSystemObject")
-    fileName = "线表转MBOM_表格宏_v" & latestVer & ".xlsm"
+    fileName = "回路表转MBOM_v" & latestVer & ".xlsm"
     destPath = fso.BuildPath(saveFolder, fileName)
 
     Application.StatusBar = "wire2mbom  |  正在下载 v" & latestVer & "..."

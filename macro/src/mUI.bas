@@ -2,7 +2,7 @@ Option Explicit
 
 ' wire2mbom · 操作台界面交互与按钮宏入口（mUI）
 ' 职责：文件导入/粘贴调度、多工作表手选、会话级解析缓存、W1/W2/W3 完整初始看板强校验、进度状态栏刷新与调用流水线/导出。
-' 注：矩阵MBOM转PLMMBOM（mExtract.bas）与检查更新（mUpdater.bas）均仅由员工手动点击按钮触发，不随打开或生成自动运行。
+' 注：矩阵MBOM转横版MBOM（mExtract.bas）与检查更新（mUpdater.bas）均仅由员工手动点击按钮触发，不随打开或生成自动运行。
 Private mBusy As Boolean
 Private mPrevScreen As Boolean
 Private mPrevEvents As Boolean
